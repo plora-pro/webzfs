@@ -1,8 +1,16 @@
-# webzfs-build: builds the WebZFS Docker image on the self-hosted runner, then removes
-# everything the build produced. Nothing is pushed or deployed yet.
+# webzfs-build: builds the WebZFS Docker image on the self-hosted runner, pushes it to the
+# Zot registry (192.168.0.101:11777), then removes everything the build produced.
+#
+# Image tags (scheme A):
+#   <yyyy.mm.dd>-<short commit>   e.g. 2026.11.29-78ad692 (commit date, UTC), never changes
+#   latest                        moves to the newest build of main
+# Zot keeps the 20 most recently pushed tags per image ("latest" counts as one).
 #
 # Runs on dokploy-runner-1 (plora-pro org, label "dokploy"). Docker commands go to the
 # runner's own Docker-in-Docker sidecar, not to the host's Docker engine.
+#
+# Needs the secret DOCKER_REGISTRY_PASSWORD (password of the registry user "plora"):
+# an organization secret for public repos, a repository secret for private ones.
 
 name: webzfs-build
 
@@ -22,12 +30,15 @@ concurrency:
 
 jobs:
   build:
-    name: Build Docker image
+    name: Build and push Docker image
     runs-on: [self-hosted, dokploy]
     timeout-minutes: 60
     env:
-      # Unique per run, so a cleanup never touches another run's image
-      IMAGE: webzfs-ci:${{ github.run_id }}-${{ github.run_attempt }}
+      REGISTRY: 192.168.0.101:11777
+      REGISTRY_USER: plora
+      IMAGE_NAME: webzfs
+      # Registry login lives in this job's temp folder, never in the runner's home
+      DOCKER_CONFIG: ${{ runner.temp }}/docker-config
 
     steps:
       - name: Check out
@@ -35,25 +46,54 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Version
+        id: version
+        run: |
+          date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y.%m.%d HEAD)
+          version="${date}-$(git rev-parse --short=7 HEAD)"
+          image="${REGISTRY}/${IMAGE_NAME}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          echo "Version ${version}"
+
       - name: Docker engine
         run: docker version
 
       - name: Build image
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           docker build --pull \
+            --label "org.opencontainers.image.version=${VERSION}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-            -t "$IMAGE" .
+            -t "${IMAGE}:${VERSION}" -t "${IMAGE}:latest" .
+          docker image ls "${IMAGE}"
 
-      - name: Show image
-        run: docker image ls "$IMAGE"
+      - name: Log in to registry
+        env:
+          REGISTRY_PASSWORD: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+        run: |
+          [ -n "$REGISTRY_PASSWORD" ] || { echo "::error::Secret DOCKER_REGISTRY_PASSWORD is not set"; exit 1; }
+          printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
+
+      - name: Push image
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker push "${IMAGE}:${VERSION}"
+          docker push "${IMAGE}:latest"
+          echo "### Pushed \`${IMAGE}:${VERSION}\` and \`latest\`" >> "$GITHUB_STEP_SUMMARY"
 
       # Always runs, also after a failed or cancelled build
       - name: Clean up
         if: always()
         run: |
-          docker image rm -f "$IMAGE" || true
-          # The Docker engine is dedicated to this runner: drop build cache, pulled base images,
-          # stopped containers and unused volumes too
+          docker logout "$REGISTRY" || true
+          rm -rf "$DOCKER_CONFIG"
+          # The Docker engine is dedicated to this runner: drop the images, build cache,
+          # pulled base images, stopped containers and unused volumes
           docker system prune -af --volumes
           docker system df
