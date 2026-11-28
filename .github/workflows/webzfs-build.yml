@@ -1,0 +1,59 @@
+# webzfs-build: builds the WebZFS Docker image on the self-hosted runner, then removes
+# everything the build produced. Nothing is pushed or deployed yet.
+#
+# Runs on dokploy-runner-1 (plora-pro org, label "dokploy"). Docker commands go to the
+# runner's own Docker-in-Docker sidecar, not to the host's Docker engine.
+
+name: webzfs-build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Only what checkout needs
+permissions:
+  contents: read
+
+# One build per branch at a time; a newer push cancels the running build
+concurrency:
+  group: webzfs-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Docker image
+    runs-on: [self-hosted, dokploy]
+    timeout-minutes: 60
+    env:
+      # Unique per run, so a cleanup never touches another run's image
+      IMAGE: webzfs-ci:${{ github.run_id }}-${{ github.run_attempt }}
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Docker engine
+        run: docker version
+
+      - name: Build image
+        run: |
+          docker build --pull \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            -t "$IMAGE" .
+
+      - name: Show image
+        run: docker image ls "$IMAGE"
+
+      # Always runs, also after a failed or cancelled build
+      - name: Clean up
+        if: always()
+        run: |
+          docker image rm -f "$IMAGE" || true
+          # The Docker engine is dedicated to this runner: drop build cache, pulled base images,
+          # stopped containers and unused volumes too
+          docker system prune -af --volumes
+          docker system df
