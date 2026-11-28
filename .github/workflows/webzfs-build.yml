@@ -1,5 +1,5 @@
 # webzfs-build: builds the WebZFS Docker image on the self-hosted runner, pushes it to the
-# Zot registry (192.168.0.101:11777), then removes everything the build produced.
+# Zot registry, then removes everything the build produced.
 #
 # Image tags (scheme A):
 #   <yyyy.mm.dd>-<short commit>   e.g. 2026.11.29-78ad692 (commit date, UTC), never changes
@@ -9,8 +9,9 @@
 # Runs on dokploy-runner-1 (plora-pro org, label "dokploy"). Docker commands go to the
 # runner's own Docker-in-Docker sidecar, not to the host's Docker engine.
 #
-# Needs the secret DOCKER_REGISTRY_PASSWORD (password of the registry user "plora"):
-# an organization secret for public repos, a repository secret for private ones.
+# Registry login comes from the runner, not from GitHub secrets: dokploy-runner-1 gives
+# every job DOCKER_REGISTRY, DOCKER_REGISTRY_USER and DOCKER_REGISTRY_PASSWORD, all set in
+# the runner's Dokploy Environment tab, so any repo on this runner can push.
 
 name: webzfs-build
 
@@ -34,13 +35,14 @@ jobs:
     runs-on: [self-hosted, dokploy]
     timeout-minutes: 60
     env:
-      REGISTRY: 192.168.0.101:11777
-      REGISTRY_USER: plora
       IMAGE_NAME: webzfs
-      # Registry login lives in this job's temp folder, never in the runner's home
-      DOCKER_CONFIG: ${{ runner.temp }}/docker-config
 
     steps:
+      # Registry login lives in this job's temp folder, never in the runner's home.
+      # (The runner context isn't available in job-level env, so it's set here.)
+      - name: Docker config folder
+        run: echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "$GITHUB_ENV"
+
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +53,8 @@ jobs:
         run: |
           date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y.%m.%d HEAD)
           version="${date}-$(git rev-parse --short=7 HEAD)"
-          image="${REGISTRY}/${IMAGE_NAME}"
+          [ -n "${DOCKER_REGISTRY:-}" ] || { echo "::error::The runner provides no DOCKER_REGISTRY"; exit 1; }
+          image="${DOCKER_REGISTRY}/${IMAGE_NAME}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "image=${image}" >> "$GITHUB_OUTPUT"
           echo "Version ${version}"
@@ -72,11 +75,9 @@ jobs:
           docker image ls "${IMAGE}"
 
       - name: Log in to registry
-        env:
-          REGISTRY_PASSWORD: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
         run: |
-          [ -n "$REGISTRY_PASSWORD" ] || { echo "::error::Secret DOCKER_REGISTRY_PASSWORD is not set"; exit 1; }
-          printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
+          [ -n "${DOCKER_REGISTRY_PASSWORD:-}" ] || { echo "::error::DOCKER_REGISTRY_PASSWORD is not set on the runner (Dokploy Environment)"; exit 1; }
+          printf '%s' "$DOCKER_REGISTRY_PASSWORD" | docker login "$DOCKER_REGISTRY" -u "$DOCKER_REGISTRY_USER" --password-stdin
 
       - name: Push image
         env:
@@ -91,7 +92,7 @@ jobs:
       - name: Clean up
         if: always()
         run: |
-          docker logout "$REGISTRY" || true
+          docker logout "${DOCKER_REGISTRY:-}" || true
           rm -rf "$DOCKER_CONFIG"
           # The Docker engine is dedicated to this runner: drop the images, build cache,
           # pulled base images, stopped containers and unused volumes
