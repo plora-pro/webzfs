@@ -1,0 +1,51 @@
+# (KTHZ): PR check: VERSION must be valid and newer than main's (agent-rules version.md).
+name: version-check
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  version-check:
+    name: version-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # (BIAL): Applies the four PR version rules against the base branch's VERSION.
+      - name: Check VERSION
+        run: |
+          re='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*$'
+          fail() { echo "::error::$*"; exit 1; }
+
+          [ -f VERSION ] || fail "VERSION file is missing"
+          v=$(tr -d '[:space:]' < VERSION)
+          [[ $v =~ $re ]] || fail "VERSION '$v' is not yyyy.mm.dd.N"
+          d=${v%.*}; n=${v##*.}
+          [ "$(date -u -d "${d//./-}" +%Y.%m.%d 2>/dev/null)" = "$d" ] || fail "VERSION '$v': $d is not a real date"
+
+          mv=$(git show "origin/${GITHUB_BASE_REF}:VERSION" 2>/dev/null | tr -d '[:space:]' || true)
+          if [ -n "$mv" ]; then
+            md=${mv%.*}; mn=${mv##*.}
+            [[ ! $d < $md ]] || fail "main is $mv, this PR has $v: the date must be $md or later"
+          fi
+
+          today=$(date -u +%Y.%m.%d)
+          [[ ! $d > $today ]] || fail "VERSION '$v': the date is after today ($today UTC)"
+
+          if [ -n "$mv" ]; then
+            (( n > mn )) || fail "main is $mv, this PR has $v: N must be at least $((mn + 1))"
+            echo "main $mv -> PR $v: ok"
+          else
+            echo "main has no VERSION yet; PR $v: ok"
+          fi
+          echo "### VERSION \`$v\` ok (main: \`${mv:-none}\`)" >> "$GITHUB_STEP_SUMMARY"

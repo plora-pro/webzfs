@@ -1,18 +1,4 @@
-# webzfs-build: builds the WebZFS Docker image on the self-hosted runner, pushes it to the
-# Zot registry, then removes everything the build produced.
-#
-# Image tags (scheme A):
-#   <yyyy.mm.dd>-<short commit>   e.g. 2026.11.29-78ad692 (commit date, UTC), never changes
-#   latest                        moves to the newest build of main
-# Zot keeps the 20 most recently pushed tags per image ("latest" counts as one).
-#
-# Runs on dokploy-runner-1 (plora-pro org, label "dokploy"). Docker commands go to the
-# runner's own Docker-in-Docker sidecar, not to the host's Docker engine.
-#
-# Registry login comes from the runner, not from GitHub secrets: dokploy-runner-1 gives
-# every job DOCKER_REGISTRY, DOCKER_REGISTRY_USER and DOCKER_REGISTRY_PASSWORD, all set in
-# the runner's Dokploy Environment tab, so any repo on this runner can push.
-
+# (LCHN): Builds the release in VERSION, pushes it to the Zot registry, tags it, then cleans up.
 name: webzfs-build
 
 on:
@@ -20,11 +6,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Only what checkout needs
 permissions:
-  contents: read
+  contents: write
 
-# One build per branch at a time; a newer push cancels the running build
 concurrency:
   group: webzfs-build-${{ github.ref }}
   cancel-in-progress: true
@@ -38,26 +22,39 @@ jobs:
       IMAGE_NAME: webzfs
 
     steps:
-      # Registry login lives in this job's temp folder, never in the runner's home.
-      # (The runner context isn't available in job-level env, so it's set here.)
+      # (ZPVC): Keeps the registry login in this job's temp folder.
       - name: Docker config folder
         run: echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "$GITHUB_ENV"
 
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      # (THTD): Reads VERSION and stops unless it is new: valid, untagged, N above the newest v* tag.
       - name: Version
         id: version
         run: |
-          date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y.%m.%d HEAD)
-          version="${date}-$(git rev-parse --short=7 HEAD)"
-          [ -n "${DOCKER_REGISTRY:-}" ] || { echo "::error::The runner provides no DOCKER_REGISTRY"; exit 1; }
-          image="${DOCKER_REGISTRY}/${IMAGE_NAME}"
+          re='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*$'
+          fail() { echo "::error::$*"; exit 1; }
+
+          [ -f VERSION ] || fail "VERSION file is missing"
+          version=$(tr -d '[:space:]' < VERSION)
+          [[ $version =~ $re ]] || fail "VERSION '$version' is not yyyy.mm.dd.N"
+          git rev-parse -q --verify "refs/tags/v${version}" >/dev/null && fail "tag v${version} already exists: bump VERSION"
+
+          n=${version##*.}; newest=""; newest_n=0
+          for t in $(git tag -l 'v*'); do
+            v=${t#v}; [[ $v =~ $re ]] || continue
+            if (( ${v##*.} > newest_n )); then newest_n=${v##*.}; newest=$t; fi
+          done
+          (( n > newest_n )) || fail "VERSION $version: N must be greater than $newest_n (newest tag $newest)"
+
+          [ -n "${DOCKER_REGISTRY:-}" ] || fail "The runner provides no DOCKER_REGISTRY"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "image=${image}" >> "$GITHUB_OUTPUT"
-          echo "Version ${version}"
+          echo "image=${DOCKER_REGISTRY}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Version ${version} (newest tag: ${newest:-none})"
 
       - name: Docker engine
         run: docker version
@@ -88,13 +85,23 @@ jobs:
           docker push "${IMAGE}:latest"
           echo "### Pushed \`${IMAGE}:${VERSION}\` and \`latest\`" >> "$GITHUB_STEP_SUMMARY"
 
-      # Always runs, also after a failed or cancelled build
+      # (DEWF): Tags the built commit v<version> on GitHub, only after the image is pushed.
+      - name: Tag release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            tag -a "v${VERSION}" -m "Release ${VERSION}" "$GITHUB_SHA"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" push origin "refs/tags/v${VERSION}"
+          echo "### Tagged \`v${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # (CEDP): Always runs: logs out and removes every image, cache and volume of the build.
       - name: Clean up
         if: always()
         run: |
           docker logout "${DOCKER_REGISTRY:-}" || true
           rm -rf "$DOCKER_CONFIG"
-          # The Docker engine is dedicated to this runner: drop the images, build cache,
-          # pulled base images, stopped containers and unused volumes
           docker system prune -af --volumes
           docker system df
