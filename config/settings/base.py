@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     RESTRICT_LOGIN: bool = False
     LOGIN_ALLOWED_USERS: str = "root"
     LOGIN_ALLOWED_GROUPS: str = "wheel,webzfs-admin"
+    LOGIN_DISABLED: bool = False  # no login at all; see auth/login_disabled.py
+    LOGIN_DISABLED_USER: str = "root"  # the user every request runs as when LOGIN_DISABLED is on
 
     SHELL_ALLOWED_USERS: str = ""
     ZFS_DELEGATION_ALLOWED_USERS: str = ""
