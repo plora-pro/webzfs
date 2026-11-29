@@ -1,6 +1,6 @@
 # Versioning
 
-webzfs follows the shared release versioning rule, `agent-rules/version.md` (at the gps-tracker root): the
+webzfs follows the shared release versioning rule, `agent-rules/build-deploy.md` and `agent-rules/github-deployment.md` (at the gps-tracker root): the
 version is `yyyy.mm.dd.N` in the `VERSION` file at the repository root, the developer raises it in every pull
 request, and the pipelines fail when it isn't newer. This file documents webzfs's implementation.
 
@@ -34,7 +34,7 @@ to compare with, and without keeping the token.
 
 ### (BIAL) Check VERSION step
 
-Applies the rules of `version.md` in order and stops at the first that fails, with one `::error::` line saying
+Applies the pull request rules of `build-deploy.md` in order and stops at the first that fails, with one `::error::` line saying
 what failed and what would pass:
 
 1. `VERSION` exists and matches `yyyy.mm.dd.N` (`N` without leading zeros), and the date is a real date (checked
