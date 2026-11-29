@@ -35,6 +35,10 @@ def reconcile_scheduled_tasks() -> None:
 def create_app() -> FastAPI:
     app = FastAPI(debug=settings.DEBUG)
     app.add_middleware(SecurityHeadersMiddleware)
+    if settings.LOGIN_DISABLED:
+        from auth.login_disabled import LoginDisabledMiddleware
+        app.add_middleware(LoginDisabledMiddleware)
+        logger.warning("LOGIN_DISABLED is on: every request runs as %s without a login", settings.LOGIN_DISABLED_USER)
     app.mount("/static", StaticFiles(directory="static"), name="static")
     app.include_router(router)
 
