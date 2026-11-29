@@ -1,27 +1,38 @@
-# (LCHN): Builds the release in VERSION, pushes it to the Zot registry, tags it, then cleans up.
+# (LCHN): Builds every pull request (no push) and releases every merge to main: push, tag, clean up.
 name: webzfs-build
 
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: webzfs-build-${{ github.ref }}
+  group: webzfs-build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Build and push Docker image
-    runs-on: [self-hosted, dokploy]
+    name: build
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","dokploy"]') }}
     timeout-minutes: 60
     env:
       IMAGE_NAME: webzfs
+      FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
 
     steps:
+      # (AHRB): Fails a pull request from a fork, so the required build check can't pass without a real build.
+      - name: Refuse fork pull request
+        if: env.FORK_PR == 'true'
+        run: |
+          echo "::error::Pull requests from forks are not built. A maintainer must push the branch to this repository."
+          exit 1
+
       # (ZPVC): Keeps the registry login in this job's temp folder.
       - name: Docker config folder
         run: echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "$GITHUB_ENV"
@@ -35,6 +46,8 @@ jobs:
       # (THTD): Reads VERSION and stops unless it is new: valid, untagged, N above the newest v* tag.
       - name: Version
         id: version
+        env:
+          PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
         run: |
           re='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*$'
           fail() { echo "::error::$*"; exit 1; }
@@ -51,15 +64,47 @@ jobs:
           done
           (( n > newest_n )) || fail "VERSION $version: N must be greater than $newest_n (newest tag $newest)"
 
-          [ -n "${DOCKER_REGISTRY:-}" ] || fail "The runner provides no DOCKER_REGISTRY"
+          if [ "$PUBLISH" = "true" ]; then
+            [ -n "${DOCKER_REGISTRY:-}" ] || fail "The runner provides no DOCKER_REGISTRY"
+            echo "image=${DOCKER_REGISTRY}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "image=${DOCKER_REGISTRY}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
-          echo "Version ${version} (newest tag: ${newest:-none})"
+          echo "publish=${PUBLISH}" >> "$GITHUB_OUTPUT"
+          echo "Version ${version} (newest tag: ${newest:-none}), publish: ${PUBLISH}"
 
       - name: Docker engine
         run: docker version
 
+      - name: Log in to registry
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          [ -n "${DOCKER_REGISTRY_PASSWORD:-}" ] || { echo "::error::DOCKER_REGISTRY_PASSWORD is not set on the runner (Dokploy Environment)"; exit 1; }
+          printf '%s' "$DOCKER_REGISTRY_PASSWORD" | docker login "$DOCKER_REGISTRY" -u "$DOCKER_REGISTRY_USER" --password-stdin
+
+      # (YBCW): On main, looks for <version> in the registry; a found image is not built or pushed again.
+      - name: Registry check
+        id: registry
+        if: steps.version.outputs.publish == 'true'
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if out=$(docker manifest inspect --insecure "${IMAGE}:${VERSION}" 2>&1); then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::${IMAGE}:${VERSION} is already in the registry: not built again"
+          elif grep -q "no such manifest" <<<"$out"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "${IMAGE}:${VERSION} is not in the registry yet"
+          else
+            echo "::error::Could not check the registry: $out"
+            exit 1
+          fi
+
+      # (XGYL): Builds the image for pull requests, and on main when the registry doesn't have <version> yet.
       - name: Build image
+        if: steps.registry.outputs.exists != 'true'
         env:
           IMAGE: ${{ steps.version.outputs.image }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -71,12 +116,8 @@ jobs:
             -t "${IMAGE}:${VERSION}" -t "${IMAGE}:latest" .
           docker image ls "${IMAGE}"
 
-      - name: Log in to registry
-        run: |
-          [ -n "${DOCKER_REGISTRY_PASSWORD:-}" ] || { echo "::error::DOCKER_REGISTRY_PASSWORD is not set on the runner (Dokploy Environment)"; exit 1; }
-          printf '%s' "$DOCKER_REGISTRY_PASSWORD" | docker login "$DOCKER_REGISTRY" -u "$DOCKER_REGISTRY_USER" --password-stdin
-
       - name: Push image
+        if: steps.version.outputs.publish == 'true' && steps.registry.outputs.exists == 'false'
         env:
           IMAGE: ${{ steps.version.outputs.image }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -85,8 +126,9 @@ jobs:
           docker push "${IMAGE}:latest"
           echo "### Pushed \`${IMAGE}:${VERSION}\` and \`latest\`" >> "$GITHUB_STEP_SUMMARY"
 
-      # (DEWF): Tags the built commit v<version> on GitHub, only after the image is pushed.
+      # (DEWF): Tags the built commit v<version> on GitHub, only after the image is in the registry.
       - name: Tag release
+        if: steps.version.outputs.publish == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           GH_TOKEN: ${{ github.token }}

@@ -2,25 +2,49 @@
 
 ## (LCHN) .github/workflows/webzfs-build.yml
 
-Builds the Docker image for the version in `VERSION`, pushes it to the Zot registry, tags the commit, then
-removes everything the build produced. Runs on every push to `main` and on demand (`workflow_dispatch`).
+One workflow, two jobs to do, depending on what started it:
 
+| Started by | What it does |
+| ---------- | ------------ |
+| a pull request into `main` (opened, new commits, reopened) | builds the image to prove it builds; pushes nothing, tags nothing |
+| a push to `main` (a merged pull request), or `workflow_dispatch` on `main` | releases `VERSION`: builds it unless the registry already has it, pushes `<version>` and `latest`, tags `v<version>` |
+
+Either way it removes everything the build produced at the end.
+
+- **Job name:** `build`. The ruleset on `main` requires it, next to `version-check`, so a pull request can merge
+  only after its build succeeded. Never rename it.
 - **Runner:** `dokploy-runner-1` (plora-pro organization, labels `self-hosted`, `dokploy`). Docker commands go
-  to the runner's own Docker-in-Docker sidecar, not to the host's Docker engine.
+  to the runner's own Docker-in-Docker sidecar, not to the host's Docker engine. A pull request from a **fork**
+  never runs there: its job runs on `ubuntu-latest` and fails at once ([Refuse fork pull request](#ahrb-refuse-fork-pull-request-step)).
+- **Publishing** (registry login, registry check, push, release tag) happens only when the event is not a pull
+  request **and** the ref is `main`; the Version step outputs that as `publish`. A `workflow_dispatch` on another
+  branch only builds.
 - **Registry login** comes from the runner, not from GitHub secrets: it gives every job `DOCKER_REGISTRY`,
   `DOCKER_REGISTRY_USER` and `DOCKER_REGISTRY_PASSWORD`, set in its Dokploy Environment tab, so any repository on
   this runner can push.
-- **Permissions:** `contents: write`, for the release tag.
-- **Concurrency:** one build per branch; a newer push cancels the running build. A cancelled build's version is
-  never tagged, and the next pull request's higher `N` still passes the checks.
+- **Permissions:** `contents: write`, for the release tag. Pull request builds don't use the token: checkout keeps
+  no credentials, and the tag step is skipped.
+- **Concurrency:** group `webzfs-build-<pull request number>` for pull requests, `webzfs-build-refs/heads/main`
+  for `main`; a newer run in the same group cancels the running one. So a new commit on a pull request cancels
+  that pull request's previous build, and pull request builds never cancel a release. A cancelled release's
+  version is never tagged, and the next pull request's higher `N` still passes the checks.
 - **Image tags:** `<registry>/webzfs:<version>`, which never changes, and `latest`, which moves to the newest
-  build. Zot keeps the 20 most recently pushed tags per image (`latest` counts as one).
+  release. Zot keeps the 20 most recently pushed tags per image (`latest` counts as one). Pull request builds tag
+  the image `webzfs:<version>` locally only.
 - **Single image manifest:** `docker build --provenance=false`, so each release is one plain image manifest, not an
   image index holding the image plus a build-provenance record. Registry tools that don't follow indexes (the
   registry console's analytics) then see its real size. The image's OCI labels still record its version, commit
   and source.
 - The image is built with `docker build` directly; it will call `build-scripts/build.sh` once that exists
   (`agent-rules/build-deploy.md`).
+
+### (AHRB) Refuse fork pull request step
+
+Runs only for a pull request whose head repository is not this repository. The job then runs on `ubuntu-latest`
+(the `runs-on` expression picks it, so a stranger's code never reaches the self-hosted runner), and this step
+fails it with "Pull requests from forks are not built". A skipped job would count as passed for the required
+`build` check, so the job runs and fails instead. A maintainer who wants to merge such a change pushes the branch
+to this repository and opens the pull request from there.
 
 ### (ZPVC) Docker config folder step
 
@@ -29,24 +53,47 @@ It is set in a step because the `runner` context is not available in job-level `
 
 ### (THTD) Version step
 
-The release backstop of `build-deploy.md`: it stops the job before anything is built unless
+The release backstop of `build-deploy.md`, run for pull requests too: it stops the job before anything is built
+unless
 
 1. `VERSION` exists and matches `yyyy.mm.dd.N`;
 2. the tag `v<version>` does not exist yet;
 3. `N` is greater than the highest `N` among the existing valid `v*` tags (none → passes).
 
 This catches what the branch rule can't: a merge of a failing pull request on a private repository under the
-GitHub Free plan, and direct pushes to `main`. Checkout uses `fetch-depth: 0`, so all tags are present. The
-step outputs `version` and `image` (`$DOCKER_REGISTRY/webzfs`) for the later steps.
+GitHub Free plan, and direct pushes to `main`. Checkout uses `fetch-depth: 0`, so all tags are present.
+
+Outputs for the later steps: `version`; `publish` (`true` only for a push or dispatch on `main`); `image`, which
+is `$DOCKER_REGISTRY/webzfs` when publishing and plain `webzfs` otherwise. `DOCKER_REGISTRY` is required only
+when publishing.
+
+### (YBCW) Registry check step
+
+Publishing runs only. After the registry login, asks the registry for `<image>:<version>` with
+`docker manifest inspect --insecure` (the registry is plain HTTP):
+
+- **found** → `exists=true`: the Build image and Push image steps are skipped, and a notice says so. The release
+  tag is still created. This covers a re-run after the push succeeded but the tag failed.
+- **"no such manifest"** → `exists=false`: build and push as usual.
+- **any other error** (registry down, wrong login) → the job fails, rather than guess.
+
+When the image is found, `latest` is not pushed again, so it stays where the earlier run left it.
+
+### (XGYL) Build image step
+
+Runs for every pull request build, and for a release when the registry check found no image. Builds with
+`--pull --provenance=false`, the OCI labels `version`, `revision` (`GITHUB_SHA`) and `source`, and the tags
+`<image>:<version>` and `<image>:latest`.
 
 ### (DEWF) Tag release step
 
-Runs only after both image tags are pushed. Creates the annotated tag `v<version>` on the built commit, with the
-GitHub Actions bot as tagger, and pushes it with the job's `GITHUB_TOKEN`, passed as an HTTP header for this one
-command (checkout keeps no credentials). Tags pushed with `GITHUB_TOKEN` do not start other workflows.
+Publishing runs only, after the image is in the registry (pushed now, or found by the registry check). Creates
+the annotated tag `v<version>` on the built commit, with the GitHub Actions bot as tagger, and pushes it with the
+job's `GITHUB_TOKEN`, passed as an HTTP header for this one command (checkout keeps no credentials). Tags pushed
+with `GITHUB_TOKEN` do not start other workflows.
 
-If the job fails after the push but before the tag, a re-run passes the Version step again and pushes the same
-image again before tagging.
+If the job fails after the push but before the tag, a re-run passes the Version step again, finds the image in
+the registry, skips the build and push, and creates the tag.
 
 ### (CEDP) Clean up step
 
