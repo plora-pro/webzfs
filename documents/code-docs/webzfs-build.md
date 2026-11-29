@@ -15,8 +15,12 @@ removes everything the build produced. Runs on every push to `main` and on deman
   never tagged, and the next pull request's higher `N` still passes the checks.
 - **Image tags:** `<registry>/webzfs:<version>`, which never changes, and `latest`, which moves to the newest
   build. Zot keeps the 20 most recently pushed tags per image (`latest` counts as one).
+- **Single image manifest:** `docker build --provenance=false`, so each release is one plain image manifest, not an
+  image index holding the image plus a build-provenance record. Registry tools that don't follow indexes (the
+  registry console's analytics) then see its real size. The image's OCI labels still record its version, commit
+  and source.
 - The image is built with `docker build` directly; it will call `build-scripts/build.sh` once that exists
-  (`agent-rules/build.md`).
+  (`agent-rules/build-deploy.md`).
 
 ### (ZPVC) Docker config folder step
 
@@ -25,7 +29,7 @@ It is set in a step because the `runner` context is not available in job-level `
 
 ### (THTD) Version step
 
-The backstop of `version.md`: it stops the job before anything is built unless
+The release backstop of `build-deploy.md`: it stops the job before anything is built unless
 
 1. `VERSION` exists and matches `yyyy.mm.dd.N`;
 2. the tag `v<version>` does not exist yet;
