@@ -8,7 +8,7 @@ Deploys a release to the **WebZFS** compose service in Dokploy (project **Admini
 | Started by | Deploys |
 | ---------- | ------- |
 | `webzfs-build` finishing **successfully** on a **push to `main`** (`workflow_run`) | the `VERSION` of the commit that build released |
-| `workflow_dispatch`, with an optional `version` input | that version; empty = the `VERSION` on `main`. An older version rolls back. |
+| `workflow_dispatch`, with an optional `version` input | that version (an older one rolls back); **empty = the latest version on `main`**: the run checks out `main` and reads its `VERSION` |
 
 `webzfs-build` runs on pull requests too; those runs never start a deploy (the job's `if` requires
 `workflow_run.event == 'push'`), nor do failed or cancelled builds.

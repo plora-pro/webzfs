@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to deploy (yyyy.mm.dd.N); empty = the VERSION on main"
+        description: "Version to deploy (yyyy.mm.dd.N). Leave empty to deploy the latest version on main (its VERSION file)"
         required: false
         default: ""
 
