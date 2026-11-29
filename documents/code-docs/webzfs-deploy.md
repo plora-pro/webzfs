@@ -14,7 +14,7 @@ Deploys a release to the **WebZFS** compose service in Dokploy (project **Admini
 `workflow_run.event == 'push'`), nor do failed or cancelled builds.
 
 Steps: version → registry login → registry check → build only if the image is missing → point `latest` at the
-version → redeploy the Dokploy service → clean up.
+version → note the newest Dokploy deployment → redeploy the Dokploy service → wait for it to finish → clean up.
 
 - **Job name:** `deploy`. Runner `[self-hosted, dokploy]`, like the build.
 - **Permissions:** `contents: read`; it pushes images, never git tags.
@@ -59,9 +59,30 @@ Pulls `<image>:<version>` unless it was just built, tags it `latest` and pushes 
 `POST <dokploy_url>/api/compose.deploy` with `{"composeId": "<id>"}` and the key in the `X-API-Key` header, and
 fails unless the answer is HTTP 200. It contacts no other host.
 
-- It only **starts** the deployment and does not wait for it, so a green job means Dokploy accepted the deploy,
-  not that the container came up. Dokploy's deployment log for the service shows the outcome.
+- It only **starts** the deployment (Dokploy answers 200 once it has queued it); the
+  [Wait for deployment](#wjsu-wait-for-deployment-step) step after it decides whether the deploy succeeded.
 - The compose ID is always passed: the action's lookup by project and app name doesn't work.
+
+### (MKEL) Last deployment step
+
+Before triggering, reads the service's deployments from Dokploy
+(`GET <dokploy_url>/api/deployment.allByCompose?composeId=<id>`, key in the `x-api-key` header, a plain JSON list)
+and outputs the `deploymentId` of the newest one (by `createdAt`), or empty when there is none. The wait step uses
+it to tell the deployment this run starts from older ones.
+
+### (WJSU) Wait for deployment step
+
+Polls the same list every 10 seconds for up to **10 minutes**, looking at the newest deployment:
+
+- still the one recorded before the trigger, or `running` (or `queued`) → keep waiting;
+- a new one with status `done` → the step passes and the job summary names it;
+- a new one with any other status (`error`, `cancelled`, ...) → the job fails with Dokploy's `errorMessage`, for
+  example a failed image pull;
+- 10 minutes without a finished new deployment → the job fails.
+
+So the job is green only when Dokploy's deployment itself finished. It does not check the app afterwards: a
+container that deploys and then crashes still passes. Needs `curl` and `jq` on the runner (the deploy action needs
+them too).
 
 ### (NCGV) Clean up step
 

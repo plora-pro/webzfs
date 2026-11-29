@@ -120,6 +120,18 @@ jobs:
           docker push "${IMAGE}:latest"
           echo "### \`latest\` is \`${IMAGE}:${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
 
+      # (MKEL): Records the service's newest Dokploy deployment, so the wait step can tell the new one apart.
+      - name: Last deployment
+        id: before
+        env:
+          DOKPLOY_URL: ${{ steps.version.outputs.dokploy_url }}
+          DOKPLOY_API_KEY: ${{ steps.version.outputs.dokploy_api_key }}
+        run: |
+          list=$(curl -fsS -H "x-api-key: ${DOKPLOY_API_KEY}" "${DOKPLOY_URL}/api/deployment.allByCompose?composeId=${DOKPLOY_COMPOSE_ID}")
+          last=$(jq -r 'sort_by(.createdAt) | last | .deploymentId // ""' <<<"$list")
+          echo "deployment_id=${last}" >> "$GITHUB_OUTPUT"
+          echo "Newest deployment before this one: ${last:-none}"
+
       # (WRZV): Redeploys the WebZFS compose service in Dokploy, which pulls latest.
       - name: Deploy to Dokploy
         uses: qbix-tech/dokploy-deploy-action@ce0bb2db07974f1a611ca4f8f1c30786b1897af6 # v1.0.0
@@ -128,6 +140,38 @@ jobs:
           api_key: ${{ steps.version.outputs.dokploy_api_key }}
           type: compose
           compose_id: ${{ env.DOKPLOY_COMPOSE_ID }}
+
+      # (WJSU): Waits up to 10 minutes for the new Dokploy deployment to finish; fails unless it ends "done".
+      - name: Wait for deployment
+        env:
+          DOKPLOY_URL: ${{ steps.version.outputs.dokploy_url }}
+          DOKPLOY_API_KEY: ${{ steps.version.outputs.dokploy_api_key }}
+          BEFORE: ${{ steps.before.outputs.deployment_id }}
+        run: |
+          deadline=$(( $(date +%s) + 600 ))
+          while :; do
+            list=$(curl -fsS -H "x-api-key: ${DOKPLOY_API_KEY}" "${DOKPLOY_URL}/api/deployment.allByCompose?composeId=${DOKPLOY_COMPOSE_ID}")
+            newest=$(jq -c 'sort_by(.createdAt) | last // {}' <<<"$list")
+            id=$(jq -r '.deploymentId // ""' <<<"$newest")
+            status=$(jq -r '.status // ""' <<<"$newest")
+            if [ -n "$id" ] && [ "$id" != "$BEFORE" ]; then
+              case "$status" in
+                done)
+                  echo "Deployment ${id} finished"
+                  echo "### Dokploy deployment \`${id}\` done" >> "$GITHUB_STEP_SUMMARY"
+                  exit 0 ;;
+                running|queued|"") ;;
+                *)
+                  echo "::error::Dokploy deployment ${id} ended '${status}': $(jq -r '.errorMessage // "no error message"' <<<"$newest")"
+                  exit 1 ;;
+              esac
+            fi
+            if (( $(date +%s) >= deadline )); then
+              echo "::error::Dokploy deployment did not finish within 10 minutes (newest: ${id:-none}, status: ${status:-none})"
+              exit 1
+            fi
+            sleep 10
+          done
 
       # (NCGV): Always runs: logs out and removes every image and cache of the run.
       - name: Clean up
