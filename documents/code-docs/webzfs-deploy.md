@@ -1,0 +1,69 @@
+# webzfs-deploy workflow
+
+## (TPID) .github/workflows/webzfs-deploy.yml
+
+Deploys a release to the **WebZFS** compose service in Dokploy (project **Administrative**, compose ID
+`9clKKh5wTMl5NEkMJBkjP`), which runs `127.0.0.1:11777/webzfs:latest` on the Dokploy server, LAN port 11779.
+
+| Started by | Deploys |
+| ---------- | ------- |
+| `webzfs-build` finishing **successfully** on a **push to `main`** (`workflow_run`) | the `VERSION` of the commit that build released |
+| `workflow_dispatch`, with an optional `version` input | that version; empty = the `VERSION` on `main`. An older version rolls back. |
+
+`webzfs-build` runs on pull requests too; those runs never start a deploy (the job's `if` requires
+`workflow_run.event == 'push'`), nor do failed or cancelled builds.
+
+Steps: version → registry login → registry check → build only if the image is missing → point `latest` at the
+version → redeploy the Dokploy service → clean up.
+
+- **Job name:** `deploy`. Runner `[self-hosted, dokploy]`, like the build.
+- **Permissions:** `contents: read`; it pushes images, never git tags.
+- **Concurrency:** one group, `webzfs-deploy`, **not** cancelled: deploys queue and run in order.
+- **Checkout:** the commit `webzfs-build` built (`workflow_run.head_sha`), or `main` when run by hand, with full
+  history and tags (`fetch-depth: 0`), without keeping the token.
+- **Runner settings it needs:** `DOCKER_REGISTRY`, `DOCKER_REGISTRY_USER`, `DOCKER_REGISTRY_PASSWORD` (as for the
+  build), plus `DOKPLOY_URL` and `DOKPLOY_API_KEY`, all from the runner's Dokploy Environment tab.
+- **`DOCKER_CONFIG`** points at the job's temp folder (first step), as in the build workflow.
+- The Dokploy service pulls `latest` on every deploy (`pull_policy: always`), so redeploying is how a new
+  `latest` reaches the server.
+
+### (TXON) Version step
+
+Takes the `version` input, or else `VERSION` from the checked-out commit, and fails unless it matches
+`yyyy.mm.dd.N` and the runner provides `DOCKER_REGISTRY`, `DOKPLOY_URL` and `DOKPLOY_API_KEY`. Masks the API key
+in the log, then outputs `version`, `image` (`$DOCKER_REGISTRY/webzfs`), `dokploy_url` and `dokploy_api_key` for the
+later steps. (Runner environment variables are not in the `env` context, so they reach the action's inputs as
+step outputs.)
+
+### (WAMR) Registry check step
+
+`docker manifest inspect --insecure <image>:<version>`: found → `exists=true`; "no such manifest" →
+`exists=false`; any other error fails the job.
+
+### (CNVL) Build missing image step
+
+Runs only when the registry doesn't have the version. Builds it from the git tag `v<version>` if it exists, else
+from the checked-out commit if its `VERSION` is that version; otherwise fails, because there is no source for it.
+Builds like the release (`--pull --provenance=false`, OCI labels) and pushes `<image>:<version>`. It never creates a
+git tag: tags are made only by `webzfs-build`.
+
+### (EXDP) Point latest step
+
+Pulls `<image>:<version>` unless it was just built, tags it `latest` and pushes that. For a normal release
+`latest` already points there; for a rollback this moves it back.
+
+### (WRZV) Deploy to Dokploy step
+
+[`qbix-tech/dokploy-deploy-action`](https://github.com/qbix-tech/dokploy-deploy-action), pinned to the v1.0.0 commit
+`ce0bb2db07974f1a611ca4f8f1c30786b1897af6`. With `type: compose` and `compose_id`, it sends one
+`POST <dokploy_url>/api/compose.deploy` with `{"composeId": "<id>"}` and the key in the `X-API-Key` header, and
+fails unless the answer is HTTP 200. It contacts no other host.
+
+- It only **starts** the deployment and does not wait for it, so a green job means Dokploy accepted the deploy,
+  not that the container came up. Dokploy's deployment log for the service shows the outcome.
+- The compose ID is always passed: the action's lookup by project and app name doesn't work.
+
+### (NCGV) Clean up step
+
+Always runs: logs out of the registry, deletes the Docker config folder, and runs
+`docker system prune -af --volumes` on the runner's own Docker engine.
