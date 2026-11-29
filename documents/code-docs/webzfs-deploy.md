@@ -14,11 +14,15 @@ Deploys a release to the **WebZFS** compose service in Dokploy (project **Admini
 `workflow_run.event == 'push'`), nor do failed or cancelled builds.
 
 Steps: version → registry login → registry check → build only if the image is missing → point `latest` at the
-version → note the newest Dokploy deployment → redeploy the Dokploy service → wait for it to finish → clean up.
+version → note the newest Dokploy deployment → redeploy the Dokploy service → wait for it to finish → check that
+WebZFS is up and stays up → clean up.
 
 - **Job name:** `deploy`. Runner `[self-hosted, dokploy]`, like the build.
 - **Permissions:** `contents: read`; it pushes images, never git tags.
 - **Concurrency:** one group, `webzfs-deploy`, **not** cancelled: deploys queue and run in order.
+- **Service settings** (job `env`): `DOKPLOY_COMPOSE_ID` (`9clKKh5wTMl5NEkMJBkjP`), `DOKPLOY_APP_NAME`
+  (`administrative-webzfs-qlowj5`, the compose service's app name, which prefixes its container names) and
+  `APP_URL` (`http://192.168.0.101:11779/`).
 - **Checkout:** the commit `webzfs-build` built (`workflow_run.head_sha`), or `main` when run by hand, with full
   history and tags (`fetch-depth: 0`), without keeping the token.
 - **Runner settings it needs:** `DOCKER_REGISTRY`, `DOCKER_REGISTRY_USER`, `DOCKER_REGISTRY_PASSWORD` (as for the
@@ -80,9 +84,27 @@ Polls the same list every 10 seconds for up to **10 minutes**, looking at the ne
   example a failed image pull;
 - 10 minutes without a finished new deployment → the job fails.
 
-So the job is green only when Dokploy's deployment itself finished. It does not check the app afterwards: a
-container that deploys and then crashes still passes. Needs `curl` and `jq` on the runner (the deploy action needs
+So this step is green only when Dokploy's deployment itself finished; whether the app then runs is the next
+step's job. Needs `curl` and `jq` on the runner (the deploy action needs
 them too).
+
+### (RSLW) Check WebZFS is running step
+
+Runs after the deployment finished, so a deploy that "worked" but left a broken app still fails the job. One probe
+checks two things:
+
+1. **The container**, as Dokploy sees it: `GET <dokploy_url>/api/docker.getContainersByAppNameMatch?appName=<app
+   name>&appType=docker-compose` (header `x-api-key`), first container in the list. It must be `running` with a
+   status containing `(healthy)`, the result of the image's own `HEALTHCHECK` (it requests WebZFS's page every 30
+   seconds).
+2. **The page**, from the runner: `APP_URL` must answer HTTP 200, or a 3xx redirect (the login page, if login is
+   ever turned back on).
+
+The probe repeats every 10 seconds for up to **3 minutes** until both pass. A container in any state other than
+`running` or `created` (`restarting`, `exited`, missing, ...) fails the job at once: it crashed. A Dokploy API error
+counts as "not yet". After the first success the step waits **60 seconds** and probes once more, so a container that
+starts and then crashes soon after still fails the job. Every failure names the last container status and HTTP
+answer seen; success writes them to the job summary.
 
 ### (NCGV) Clean up step
 

@@ -29,6 +29,8 @@ jobs:
     env:
       IMAGE_NAME: webzfs
       DOKPLOY_COMPOSE_ID: 9clKKh5wTMl5NEkMJBkjP
+      DOKPLOY_APP_NAME: administrative-webzfs-qlowj5
+      APP_URL: http://192.168.0.101:11779/
 
     steps:
       - name: Docker config folder
@@ -172,6 +174,43 @@ jobs:
             fi
             sleep 10
           done
+
+      # (RSLW): Checks WebZFS came up: container running and healthy, page answering, and still so 60 seconds later.
+      - name: Check WebZFS is running
+        env:
+          DOKPLOY_URL: ${{ steps.version.outputs.dokploy_url }}
+          DOKPLOY_API_KEY: ${{ steps.version.outputs.dokploy_api_key }}
+        run: |
+          probe() {
+            local list
+            list=$(curl -fsS -H "x-api-key: ${DOKPLOY_API_KEY}" \
+              "${DOKPLOY_URL}/api/docker.getContainersByAppNameMatch?appName=${DOKPLOY_APP_NAME}&appType=docker-compose") || { state="unknown"; status="Dokploy API error"; http=""; return 1; }
+            state=$(jq -r 'first // {} | .state // "missing"' <<<"$list")
+            status=$(jq -r 'first // {} | .status // ""' <<<"$list")
+            http=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "${APP_URL}" || true)
+            case "$state" in
+              running) ;;
+              created) return 1 ;;
+              *) echo "::error::WebZFS container is ${state} (${status})"; exit 1 ;;
+            esac
+            [[ $status == *"(healthy)"* ]] && [[ $http =~ ^(200|30[0-9])$ ]]
+          }
+
+          deadline=$(( $(date +%s) + 180 ))
+          until probe; do
+            if (( $(date +%s) >= deadline )); then
+              echo "::error::WebZFS not up within 3 minutes: container ${state} (${status}), ${APP_URL} answered ${http}"
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "Up: container ${state} (${status}), ${APP_URL} answered ${http}; checking again in 60 seconds"
+          sleep 60
+          if ! probe; then
+            echo "::error::WebZFS stopped working within 60 seconds: container ${state} (${status}), ${APP_URL} answered ${http}"
+            exit 1
+          fi
+          echo "### WebZFS is running: ${status}, ${APP_URL} answered ${http}" >> "$GITHUB_STEP_SUMMARY"
 
       # (NCGV): Always runs: logs out and removes every image and cache of the run.
       - name: Clean up
