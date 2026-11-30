@@ -11,7 +11,7 @@ on:
     inputs:
       # (TXZY): Manual runs only: skip a VERSION already in the registry (default), or rebuild and overwrite it.
       skip_if_present:
-        description: "Skip the build when the registry already has this VERSION. Untick to rebuild it and OVERWRITE <version> and latest in the registry"
+        description: "Skip the build when the registry already has this VERSION. Untick to rebuild it and OVERWRITE <version> in the registry"
         type: boolean
         default: true
 
@@ -112,7 +112,7 @@ jobs:
               exit 0
             fi
             echo "build=true" >> "$GITHUB_OUTPUT"
-            msg="${IMAGE}:${VERSION} is ALREADY in the registry and will be OVERWRITTEN by a new build of commit ${GITHUB_SHA:0:12}; latest will point at it too"
+            msg="${IMAGE}:${VERSION} is ALREADY in the registry and will be OVERWRITTEN by a new build of commit ${GITHUB_SHA:0:12}; a service already running it gets the new build on its next deploy"
             tag_sha=$(git rev-list -n1 "v${VERSION}" 2>/dev/null || true)
             if [ -n "$tag_sha" ] && [ "$tag_sha" != "$GITHUB_SHA" ]; then
               msg+=". The tag v${VERSION} stays on commit ${tag_sha:0:12}, so the image will no longer match its tag"
@@ -140,7 +140,7 @@ jobs:
             --label "org.opencontainers.image.version=${VERSION}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-            -t "${IMAGE}:${VERSION}" -t "${IMAGE}:latest" .
+            -t "${IMAGE}:${VERSION}" .
           docker image ls "${IMAGE}"
 
       - name: Push image
@@ -150,8 +150,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           docker push "${IMAGE}:${VERSION}"
-          docker push "${IMAGE}:latest"
-          echo "### Pushed \`${IMAGE}:${VERSION}\` and \`latest\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Pushed \`${IMAGE}:${VERSION}\` (deploy it with the deploy workflow)" >> "$GITHUB_STEP_SUMMARY"
 
       # (DEWF): Tags the built commit v<version> on GitHub, only after the image is in the registry and only if the tag is new.
       - name: Tag release

@@ -7,7 +7,7 @@ One workflow, two jobs to do, depending on what started it:
 | Started by | What it does |
 | ---------- | ------------ |
 | a pull request into `main` (opened, new commits, reopened) | builds the image to prove it builds; pushes nothing, tags nothing |
-| a push to `main` (a merged pull request), or `workflow_dispatch` on `main` | releases `VERSION`: builds it unless the registry already has it, pushes `<version>` and `latest`, tags `v<version>`. A manual run may also rerun an already released version, and with `skip_if_present` off overwrite its image ([skip_if_present](#txzy-skip_if_present-input)) |
+| a push to `main` (a merged pull request), or `workflow_dispatch` on `main` | releases `VERSION`: builds it unless the registry already has it, pushes `<version>` (not `latest`), tags `v<version>`; it never deploys. A manual run may also rerun an already released version, and with `skip_if_present` off overwrite its image ([skip_if_present](#txzy-skip_if_present-input)) |
 
 Either way it removes everything the build produced at the end.
 
@@ -29,8 +29,8 @@ Either way it removes everything the build produced at the end.
   for `main`; a newer run in the same group cancels the running one. So a new commit on a pull request cancels
   that pull request's previous build, and pull request builds never cancel a release. A cancelled release's
   version is never tagged, and the next pull request's higher `N` still passes the checks.
-- **Image tags:** `<registry>/webzfs:<version>`, which never changes, and `latest`, which moves to the newest
-  release. Nexus keeps every tag (Community Edition has no "keep the last N" cleanup); its Docker GC task removes
+- **Image tags:** the build pushes only `<registry>/webzfs:<version>`, which never changes. `latest` is moved only by
+  the deploy workflow, so it is always the deployed version (decided 2026-12-01). Nexus keeps every tag (Community Edition has no "keep the last N" cleanup); its Docker GC task removes
   only untagged images. Pull request builds tag the image `webzfs:<version>` locally only.
 - **Single image manifest:** `docker build --provenance=false`, so each release is one plain image manifest, not an
   image index holding the image plus a build-provenance record. Registry tools that don't follow indexes (for
@@ -48,11 +48,11 @@ after a manual run of an already released `main` failed in the Version step):
 | `skip_if_present` | Image `<version>` in the registry | Image missing |
 | ----------------- | --------------------------------- | ------------- |
 | on (default) | nothing is built or pushed; the run passes with a notice | built and pushed |
-| off | **rebuilt and pushed over it**, `latest` too, with a large warning in the log, as a `::warning::` annotation and in the run summary | built and pushed |
+| off | **rebuilt and pushed over it**, with a large warning in the log, as a `::warning::` annotation and in the run summary | built and pushed |
 
 The release tag is never moved: if `v<version>` already exists it stays on its commit. When an overwrite builds a
-different commit than the tag's, the warning says that the image no longer matches its tag. A manual build does not
-deploy (the deploy workflow follows only `push` builds); run the deploy workflow afterwards if needed.
+different commit than the tag's, the warning says that the image no longer matches its tag. No build deploys; run
+the deploy workflow afterwards to put the new image on the server.
 
 ### (AHRB) Refuse fork pull request step
 
@@ -100,14 +100,14 @@ Publishing runs only. After the registry login, asks the registry for `<image>:<
 - **"no such manifest"** → `build=true`: build and push as usual.
 - **any other error** (registry down, wrong login) → the job fails, rather than guess.
 
-When the image is found and skipped, `latest` is not pushed again, so it stays where the earlier run left it.
+
 
 ### (XGYL) Build image step
 
 Runs for every non-publishing build (pull requests, manual runs on other branches), and on `main` when the registry
 check says `build=true`: no image yet, or `skip_if_present` off. Builds with
 `--pull --provenance=false --build-arg PACKAGE_MIRROR` (the runner's value, see [Package mirror](#pkmr-package-mirror)), the OCI labels `version`, `revision` (`GITHUB_SHA`) and `source`, and the tags
-`<image>:<version>` and `<image>:latest`.
+`<image>:<version>`.
 
 ### (DEWF) Tag release step
 
