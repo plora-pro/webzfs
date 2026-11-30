@@ -21,7 +21,8 @@ Either way it removes everything the build produced at the end.
   branch only builds.
 - **Registry login** comes from the runner, not from GitHub secrets: it gives every job `DOCKER_REGISTRY`,
   `DOCKER_REGISTRY_USER` and `DOCKER_REGISTRY_PASSWORD`, set in its Dokploy Environment tab, so any repository on
-  this runner can push.
+  this runner can push. The registry is Nexus's `docker-hosted` repository (`192.168.0.101:11783`). The runner
+  also gives `PACKAGE_MIRROR`, the [package mirror](#pkmr-package-mirror) the image build downloads through.
 - **Permissions:** `contents: write`, for the release tag. Pull request builds don't use the token: checkout keeps
   no credentials, and the tag step is skipped.
 - **Concurrency:** group `webzfs-build-<pull request number>` for pull requests, `webzfs-build-refs/heads/main`
@@ -29,11 +30,11 @@ Either way it removes everything the build produced at the end.
   that pull request's previous build, and pull request builds never cancel a release. A cancelled release's
   version is never tagged, and the next pull request's higher `N` still passes the checks.
 - **Image tags:** `<registry>/webzfs:<version>`, which never changes, and `latest`, which moves to the newest
-  release. Zot keeps the 20 most recently pushed tags per image (`latest` counts as one). Pull request builds tag
-  the image `webzfs:<version>` locally only.
+  release. Nexus keeps every tag (Community Edition has no "keep the last N" cleanup); its Docker GC task removes
+  only untagged images. Pull request builds tag the image `webzfs:<version>` locally only.
 - **Single image manifest:** `docker build --provenance=false`, so each release is one plain image manifest, not an
-  image index holding the image plus a build-provenance record. Registry tools that don't follow indexes (the
-  registry console's analytics) then see its real size. The image's OCI labels still record its version, commit
+  image index holding the image plus a build-provenance record. Registry tools that don't follow indexes (for
+  example registry web consoles) then see its real size. The image's OCI labels still record its version, commit
   and source.
 - The image is built with `docker build` directly; it will call `build-scripts/build.sh` once that exists
   (`agent-rules/build-deploy.md`).
@@ -82,7 +83,7 @@ When the image is found, `latest` is not pushed again, so it stays where the ear
 ### (XGYL) Build image step
 
 Runs for every pull request build, and for a release when the registry check found no image. Builds with
-`--pull --provenance=false`, the OCI labels `version`, `revision` (`GITHUB_SHA`) and `source`, and the tags
+`--pull --provenance=false --build-arg PACKAGE_MIRROR` (the runner's value, see [Package mirror](#pkmr-package-mirror)), the OCI labels `version`, `revision` (`GITHUB_SHA`) and `source`, and the tags
 `<image>:<version>` and `<image>:latest`.
 
 ### (DEWF) Tag release step
@@ -134,3 +135,18 @@ packages are downloaded; the rest come from the mount. For that:
 - the python-build stage no longer sets `PIP_NO_CACHE_DIR=1`.
 
 The mounts live in the runner's build cache and are trimmed with it by the [clean up step](#cedp-clean-up-step).
+
+## (PKMR) Package mirror
+
+The `Dockerfile` takes an optional build argument `PACKAGE_MIRROR`: the base URL of the Nexus repositories
+(`http://192.168.0.101:11781/repository`), which the runner sets and the workflows pass with
+`--build-arg PACKAGE_MIRROR`. Empty or unset (local builds), every step uses the public servers as before.
+
+| Step | With `PACKAGE_MIRROR` |
+| ---- | --------------------- |
+| `npm ci` (assets stage) | `--registry=<mirror>/npm-group/` |
+| `apt-get` (python-build and runtime stages) **(APMR)** | `debian.sources` points at `<mirror>/debian-trixie` and `<mirror>/debian-trixie-security` for that step only; the original file is put back, so the image keeps the public Debian sources |
+| `pip install` (python-build stage) **(PPMR)** | `PIP_INDEX_URL=<mirror>/pypi-group/simple`, and the mirror's host as `PIP_TRUSTED_HOST` (plain HTTP) |
+
+The packages are the same (Nexus proxies npmjs, PyPI and Debian, whose signatures apt still checks), so the image
+is the same; the mirror only keeps the downloads on the LAN. The cache mounts still apply.

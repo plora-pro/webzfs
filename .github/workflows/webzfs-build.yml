@@ -109,7 +109,7 @@ jobs:
           IMAGE: ${{ steps.version.outputs.image }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          docker build --pull --provenance=false \
+          docker build --pull --provenance=false --build-arg PACKAGE_MIRROR \
             --label "org.opencontainers.image.version=${VERSION}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
