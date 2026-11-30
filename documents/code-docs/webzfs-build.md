@@ -7,7 +7,7 @@ One workflow, two jobs to do, depending on what started it:
 | Started by | What it does |
 | ---------- | ------------ |
 | a pull request into `main` (opened, new commits, reopened) | builds the image to prove it builds; pushes nothing, tags nothing |
-| a push to `main` (a merged pull request), or `workflow_dispatch` on `main` | releases `VERSION`: builds it unless the registry already has it, pushes `<version>` and `latest`, tags `v<version>` |
+| a push to `main` (a merged pull request), or `workflow_dispatch` on `main` | releases `VERSION`: builds it unless the registry already has it, pushes `<version>` and `latest`, tags `v<version>`. A manual run may also rerun an already released version, and with `skip_if_present` off overwrite its image ([skip_if_present](#txzy-skip_if_present-input)) |
 
 Either way it removes everything the build produced at the end.
 
@@ -39,6 +39,21 @@ Either way it removes everything the build produced at the end.
 - The image is built with `docker build` directly; it will call `build-scripts/build.sh` once that exists
   (`agent-rules/build-deploy.md`).
 
+### (TXZY) skip_if_present input
+
+A checkbox on **Run workflow** (`workflow_dispatch` only), **on by default**. Pushes and pull requests behave as if it
+were on. It decides what a manual run on `main` does when the registry already has `<version>` (added 2026-12-01,
+after a manual run of an already released `main` failed in the Version step):
+
+| `skip_if_present` | Image `<version>` in the registry | Image missing |
+| ----------------- | --------------------------------- | ------------- |
+| on (default) | nothing is built or pushed; the run passes with a notice | built and pushed |
+| off | **rebuilt and pushed over it**, `latest` too, with a large warning in the log, as a `::warning::` annotation and in the run summary | built and pushed |
+
+The release tag is never moved: if `v<version>` already exists it stays on its commit. When an overwrite builds a
+different commit than the tag's, the warning says that the image no longer matches its tag. A manual build does not
+deploy (the deploy workflow follows only `push` builds); run the deploy workflow afterwards if needed.
+
 ### (AHRB) Refuse fork pull request step
 
 Runs only for a pull request whose head repository is not this repository. The job then runs on `ubuntu-latest`
@@ -64,7 +79,11 @@ unless
 This catches what the branch rule can't: a merge of a failing pull request on a private repository under the
 GitHub Free plan, and direct pushes to `main`. Checkout uses `fetch-depth: 0`, so all tags are present.
 
-Outputs for the later steps: `version`; `publish` (`true` only for a push or dispatch on `main`); `image`, which
+Exception for `workflow_dispatch`: an existing `v<version>` tag is allowed. The version is then **released**
+(`released=true`, with a notice naming the tag's commit), rule 3 is skipped, and the Tag release step will not run.
+Pushes and pull requests still fail with "tag v<version> already exists: bump VERSION".
+
+Outputs for the later steps: `version`; `released`; `publish` (`true` only for a push or dispatch on `main`); `image`, which
 is `$DOCKER_REGISTRY/webzfs` when publishing and plain `webzfs` otherwise. `DOCKER_REGISTRY` is required only
 when publishing.
 
@@ -73,22 +92,27 @@ when publishing.
 Publishing runs only. After the registry login, asks the registry for `<image>:<version>` with
 `docker manifest inspect --insecure` (the registry is plain HTTP):
 
-- **found** → `exists=true`: the Build image and Push image steps are skipped, and a notice says so. The release
-  tag is still created. This covers a re-run after the push succeeded but the tag failed.
-- **"no such manifest"** → `exists=false`: build and push as usual.
+- **found**, `skip_if_present` on (always for pushes) → `build=false`: the Build image and Push image steps are
+  skipped, and a notice and a summary line say so. The release tag is still created if it is new. This covers a
+  re-run after the push succeeded but the tag failed.
+- **found**, `skip_if_present` off → `build=true`: built and pushed over the existing image, with the overwrite
+  warning described in [skip_if_present](#txzy-skip_if_present-input).
+- **"no such manifest"** → `build=true`: build and push as usual.
 - **any other error** (registry down, wrong login) → the job fails, rather than guess.
 
-When the image is found, `latest` is not pushed again, so it stays where the earlier run left it.
+When the image is found and skipped, `latest` is not pushed again, so it stays where the earlier run left it.
 
 ### (XGYL) Build image step
 
-Runs for every pull request build, and for a release when the registry check found no image. Builds with
+Runs for every non-publishing build (pull requests, manual runs on other branches), and on `main` when the registry
+check says `build=true`: no image yet, or `skip_if_present` off. Builds with
 `--pull --provenance=false --build-arg PACKAGE_MIRROR` (the runner's value, see [Package mirror](#pkmr-package-mirror)), the OCI labels `version`, `revision` (`GITHUB_SHA`) and `source`, and the tags
 `<image>:<version>` and `<image>:latest`.
 
 ### (DEWF) Tag release step
 
-Publishing runs only, after the image is in the registry (pushed now, or found by the registry check). Creates
+Publishing runs only, and only when the Version step found no `v<version>` tag (`released` is not `true`), after the
+image is in the registry (pushed now, or found by the registry check). Creates
 the annotated tag `v<version>` on the built commit, with the GitHub Actions bot as tagger, and pushes it with the
 job's `GITHUB_TOKEN`, passed as an HTTP header for this one command (checkout keeps no credentials). Tags pushed
 with `GITHUB_TOKEN` do not start other workflows.
