@@ -16,9 +16,12 @@ Whichever of these comes last finds everything ready and merges; the earlier one
 the job summary). Failed or cancelled check runs and pull requests from forks never start the job (its `if`).
 
 - **Job:** `auto-merge`, runner `[self-hosted, dokploy]`, 5-minute timeout.
-- **Permissions:** none for the job's own `GITHUB_TOKEN`. Every GitHub call uses **`PR_MERGE_TOKEN`** from the
-  runner (the DC101-Ops token: Contents and Pull requests read and write). It has to be a personal access token:
-  a merge made with `GITHUB_TOKEN` would not start the release build.
+- **Permissions:** `checks: read` for the job's own `GITHUB_TOKEN`, used only by the [check results
+  step](#prug-check-results-step). Every other GitHub call uses **`PR_MERGE_TOKEN`** from the runner (the
+  DC101-Ops token: Contents and Pull requests read and write). The merge has to use a personal access token: a merge
+  made with `GITHUB_TOKEN` would not start the release build. Check runs are read with `GITHUB_TOKEN` because a
+  fine-grained personal access token cannot have the Checks permission, and without it GitHub answers 403
+  "Resource not accessible by personal access token" on a private repository (found 2026-11-30).
 - **Concurrency:** group `auto-merge`, not cancelled: runs queue, so two triggers never merge at once.
 - **Which code runs:** both events run the workflow file from `main`, never the pull request's version, so a pull
   request can't change how it gets merged. Nothing from the pull request is checked out.
@@ -46,7 +49,7 @@ Outputs `ready` and `number`.
 
 ## (UBSW) Check results step
 
-Reads the check runs of `HEAD_SHA` (the newest run per name, its own `auto-merge` left out) and stops unless:
+Reads the check runs of `HEAD_SHA` with the job's own `GITHUB_TOKEN` (`CHECKS_TOKEN`, permission `checks: read`) (the newest run per name, its own `auto-merge` left out) and stops unless:
 
 - `version-check` and `build` have both run, finished and succeeded;
 - no other check is still running;
