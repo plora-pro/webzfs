@@ -67,7 +67,7 @@ jobs:
           [ "$behind" = 0 ] || stop "#${n} is ${behind} commit(s) behind main: update the branch"
 
           echo "Pull request #${n} at ${HEAD_SHA}"
-          { echo "ready=true"; echo "number=${n}"; } >> "$GITHUB_OUTPUT"
+          { echo "ready=true"; echo "number=${n}"; echo "branch=$(f .head.ref)"; } >> "$GITHUB_OUTPUT"
 
       # (UBSW): Requires version-check and build to have passed on the commit, and no other check to be running or failed.
       - name: Check results
@@ -99,7 +99,7 @@ jobs:
 
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      # (BTIE): Merges exactly the checked commit with a merge commit; the push to main then releases and deploys it.
+      # (BTIE): Merges exactly the checked commit with a merge commit; the push to main then releases it (no deploy).
       - name: Merge
         if: steps.checks.outputs.ready == 'true'
         env:
@@ -117,3 +117,22 @@ jobs:
           [ "$code" = 200 ] || { echo "::error::Merging #${N} failed (HTTP ${code}): ${msg}"; exit 1; }
           echo "Merged #${N}: ${msg}"
           echo "### Merged #${N} at \`${HEAD_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # (PHTC): Deletes the merged pull request's branch from GitHub; a failure only warns.
+      - name: Delete branch
+        if: steps.checks.outputs.ready == 'true'
+        env:
+          N: ${{ steps.pr.outputs.number }}
+          BRANCH: ${{ steps.pr.outputs.branch }}
+        run: |
+          set -euo pipefail
+          [ -n "$BRANCH" ] && [ "$BRANCH" != main ] || { echo "Not deleting branch '${BRANCH}'"; exit 0; }
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+            -H "Authorization: Bearer ${PR_MERGE_TOKEN}" -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/git/refs/heads/${BRANCH}" || true)
+          case "$code" in
+            204) echo "Deleted branch ${BRANCH}"; echo "### Deleted branch \`${BRANCH}\`" >> "$GITHUB_STEP_SUMMARY" ;;
+            404|422) echo "Branch ${BRANCH} is already gone" ;;
+            *) echo "::warning::#${N} is merged, but deleting its branch ${BRANCH} failed (HTTP ${code}): delete it by hand" ;;
+          esac

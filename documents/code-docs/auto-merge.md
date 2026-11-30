@@ -4,8 +4,8 @@ Merges a pull request by itself once it is ready, so nobody has to press the mer
 the label **`automerge`** are merged; every other pull request is merged by hand as before. From the optional
 auto-merge workflow in `agent-rules/github-deployment.md`.
 
-The merge is a normal push to `main`, so it starts `webzfs-build` (release) and then `webzfs-deploy`:
-a merged pull request goes live on the WebZFS service (LAN port 11779) without anyone stepping in.
+The merge is a normal push to `main`, so it starts `webzfs-build` (release). It does not deploy: `webzfs-deploy`
+runs only by hand. After the merge it deletes the pull request's branch.
 
 | Started by | Event |
 | ---------- | ----- |
@@ -45,7 +45,7 @@ failure) unless the pull request:
 5. is up to date with `main` (`compare/main...<sha>` reports `behind_by` 0), as the merge rules in
    `agent-rules/build-deploy.md` require.
 
-Outputs `ready` and `number`.
+Outputs `ready`, `number` and `branch` (the pull request's head branch).
 
 ## (UBSW) Check results step
 
@@ -61,4 +61,18 @@ Outputs `ready`.
 
 `PUT /repos/<repo>/pulls/<number>/merge` with `merge_method: merge` (a merge commit, as for every earlier pull
 request) and `sha: HEAD_SHA`, so GitHub refuses if another commit arrived after the checks. Anything but HTTP 200
-fails the job with GitHub's message. It does not delete the branch.
+fails the job with GitHub's message. The branch is deleted by the next step.
+
+## (PHTC) Delete branch step
+
+Runs after a successful merge. Deletes the pull request's branch (`head.ref`, output `branch` of the Find pull
+request step) with `DELETE /repos/<repo>/git/refs/heads/<branch>` and `PR_MERGE_TOKEN` (decided 2026-12-01):
+
+- **204** → deleted, noted in the run summary;
+- **404 or 422** → already gone (for example deleted by the repository setting "Automatically delete head
+  branches"), fine;
+- **anything else** → a `::warning::` asking to delete it by hand; the job still passes, because the merge itself
+  succeeded.
+
+It never deletes `main`. Only pull requests this workflow merges are covered; a pull request merged by hand keeps
+its branch unless the repository setting is on.
