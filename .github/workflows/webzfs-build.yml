@@ -8,6 +8,12 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened]
   workflow_dispatch:
+    inputs:
+      # (TXZY): Manual runs only: skip a VERSION already in the registry (default), or rebuild and overwrite it.
+      skip_if_present:
+        description: "Skip the build when the registry already has this VERSION. Untick to rebuild it and OVERWRITE <version> and latest in the registry"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -43,7 +49,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # (THTD): Reads VERSION and stops unless it is new: valid, untagged, N above the newest v* tag.
+      # (THTD): Reads VERSION and stops unless it is new (valid, untagged, N above the newest v* tag); a manual run may rerun a released one.
       - name: Version
         id: version
         env:
@@ -55,14 +61,19 @@ jobs:
           [ -f VERSION ] || fail "VERSION file is missing"
           version=$(tr -d '[:space:]' < VERSION)
           [[ $version =~ $re ]] || fail "VERSION '$version' is not yyyy.mm.dd.N"
-          git rev-parse -q --verify "refs/tags/v${version}" >/dev/null && fail "tag v${version} already exists: bump VERSION"
+          released=false
+          if git rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
+            [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || fail "tag v${version} already exists: bump VERSION"
+            released=true
+            echo "::notice::v${version} is already released (tag on $(git rev-list -n1 "v${version}" | cut -c1-12)): the tag is kept as it is"
+          fi
 
           n=${version##*.}; newest=""; newest_n=0
           for t in $(git tag -l 'v*'); do
             v=${t#v}; [[ $v =~ $re ]] || continue
             if (( ${v##*.} > newest_n )); then newest_n=${v##*.}; newest=$t; fi
           done
-          (( n > newest_n )) || fail "VERSION $version: N must be greater than $newest_n (newest tag $newest)"
+          [ "$released" = true ] || (( n > newest_n )) || fail "VERSION $version: N must be greater than $newest_n (newest tag $newest)"
 
           if [ "$PUBLISH" = "true" ]; then
             [ -n "${DOCKER_REGISTRY:-}" ] || fail "The runner provides no DOCKER_REGISTRY"
@@ -72,7 +83,8 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "publish=${PUBLISH}" >> "$GITHUB_OUTPUT"
-          echo "Version ${version} (newest tag: ${newest:-none}), publish: ${PUBLISH}"
+          echo "released=${released}" >> "$GITHUB_OUTPUT"
+          echo "Version ${version} (newest tag: ${newest:-none}), publish: ${PUBLISH}, released: ${released}"
 
       - name: Docker engine
         run: docker version
@@ -83,28 +95,43 @@ jobs:
           [ -n "${DOCKER_REGISTRY_PASSWORD:-}" ] || { echo "::error::DOCKER_REGISTRY_PASSWORD is not set on the runner (Dokploy Environment)"; exit 1; }
           printf '%s' "$DOCKER_REGISTRY_PASSWORD" | docker login "$DOCKER_REGISTRY" -u "$DOCKER_REGISTRY_USER" --password-stdin
 
-      # (YBCW): On main, looks for <version> in the registry; a found image is not built or pushed again.
+      # (YBCW): On main, looks for <version> in the registry; a found image is not built again unless skip_if_present is off.
       - name: Registry check
         id: registry
         if: steps.version.outputs.publish == 'true'
         env:
           IMAGE: ${{ steps.version.outputs.image }}
           VERSION: ${{ steps.version.outputs.version }}
+          SKIP_IF_PRESENT: ${{ github.event_name != 'workflow_dispatch' || inputs.skip_if_present }}
         run: |
           if out=$(docker manifest inspect --insecure "${IMAGE}:${VERSION}" 2>&1); then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::${IMAGE}:${VERSION} is already in the registry: not built again"
+            if [ "$SKIP_IF_PRESENT" = "true" ]; then
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::${IMAGE}:${VERSION} is already in the registry: not built again"
+              echo "### \`${IMAGE}:${VERSION}\` is already in the registry: not built again" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            msg="${IMAGE}:${VERSION} is ALREADY in the registry and will be OVERWRITTEN by a new build of commit ${GITHUB_SHA:0:12}; latest will point at it too"
+            tag_sha=$(git rev-list -n1 "v${VERSION}" 2>/dev/null || true)
+            if [ -n "$tag_sha" ] && [ "$tag_sha" != "$GITHUB_SHA" ]; then
+              msg+=". The tag v${VERSION} stays on commit ${tag_sha:0:12}, so the image will no longer match its tag"
+            fi
+            line='################################################################################'
+            printf '%s\n' "$line" "#  WARNING: OVERWRITING AN EXISTING IMAGE (skip_if_present is off)" "#  ${msg}" "$line"
+            echo "::warning title=Overwriting ${IMAGE}:${VERSION}::${msg}"
+            { echo "## ⚠️ WARNING: overwriting \`${IMAGE}:${VERSION}\`"; echo; echo "${msg}."; } >> "$GITHUB_STEP_SUMMARY"
           elif grep -q "no such manifest" <<<"$out"; then
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
             echo "${IMAGE}:${VERSION} is not in the registry yet"
           else
             echo "::error::Could not check the registry: $out"
             exit 1
           fi
 
-      # (XGYL): Builds the image for pull requests, and on main when the registry doesn't have <version> yet.
+      # (XGYL): Builds the image for pull requests, and on main when the registry check says to build.
       - name: Build image
-        if: steps.registry.outputs.exists != 'true'
+        if: steps.version.outputs.publish != 'true' || steps.registry.outputs.build == 'true'
         env:
           IMAGE: ${{ steps.version.outputs.image }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -117,7 +144,7 @@ jobs:
           docker image ls "${IMAGE}"
 
       - name: Push image
-        if: steps.version.outputs.publish == 'true' && steps.registry.outputs.exists == 'false'
+        if: steps.registry.outputs.build == 'true'
         env:
           IMAGE: ${{ steps.version.outputs.image }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -126,9 +153,9 @@ jobs:
           docker push "${IMAGE}:latest"
           echo "### Pushed \`${IMAGE}:${VERSION}\` and \`latest\`" >> "$GITHUB_STEP_SUMMARY"
 
-      # (DEWF): Tags the built commit v<version> on GitHub, only after the image is in the registry.
+      # (DEWF): Tags the built commit v<version> on GitHub, only after the image is in the registry and only if the tag is new.
       - name: Tag release
-        if: steps.version.outputs.publish == 'true'
+        if: steps.version.outputs.publish == 'true' && steps.version.outputs.released != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           GH_TOKEN: ${{ github.token }}
