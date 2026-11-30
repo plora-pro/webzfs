@@ -7,11 +7,10 @@ Deploys a release to the **WebZFS** compose service in Dokploy (project **Admini
 
 | Started by | Deploys |
 | ---------- | ------- |
-| `webzfs-build` finishing **successfully** on a **push to `main`** (`workflow_run`) | the `VERSION` of the commit that build released |
-| `workflow_dispatch`, with an optional `version` input | that version (an older one rolls back); **empty = the latest version on `main`**: the run checks out `main` and reads its `VERSION` |
+| `workflow_dispatch` (**Run workflow**), with an optional `version` input | that version (an older one rolls back); **empty = the latest version on `main`**: the run checks out `main` and reads its `VERSION` |
 
-`webzfs-build` runs on pull requests too; those runs never start a deploy (the job's `if` requires
-`workflow_run.event == 'push'`), nor do failed or cancelled builds.
+Deploys only when started by hand (decided 2026-12-01): a merge to `main` releases an image but never deploys it. Nothing else starts it: no build, merge or
+pull request.
 
 Steps: version → registry login → registry check → build only if the image is missing → point `latest` at the
 version → note the newest Dokploy deployment → redeploy the Dokploy service → wait for it to finish → check that
@@ -23,7 +22,7 @@ WebZFS is up and stays up → clean up.
 - **Service settings** (job `env`): `DOKPLOY_COMPOSE_ID` (`9clKKh5wTMl5NEkMJBkjP`), `DOKPLOY_APP_NAME`
   (`administrative-webzfs-qlowj5`, the compose service's app name, which prefixes its container names) and
   `APP_URL` (`http://192.168.0.101:11779/`).
-- **Checkout:** the commit `webzfs-build` built (`workflow_run.head_sha`), or `main` when run by hand, with full
+- **Checkout:** `main`, with full
   history and tags (`fetch-depth: 0`), without keeping the token.
 - **Runner settings it needs:** `DOCKER_REGISTRY`, `DOCKER_REGISTRY_USER`, `DOCKER_REGISTRY_PASSWORD` (as for the
   build), plus `DOKPLOY_URL` and `DOKPLOY_API_KEY`, all from the runner's Dokploy Environment tab.
@@ -53,8 +52,8 @@ git tag: tags are made only by `webzfs-build`.
 
 ### (EXDP) Point latest step
 
-Pulls `<image>:<version>` unless it was just built, tags it `latest` and pushes that. For a normal release
-`latest` already points there; for a rollback this moves it back.
+Pulls `<image>:<version>` unless it was just built, tags it `latest` and pushes that. Only this step moves `latest`
+(the release build pushes `<version>` only), so `latest` is always the deployed version, and a rollback moves it back.
 
 ### (WRZV) Deploy to Dokploy step
 
