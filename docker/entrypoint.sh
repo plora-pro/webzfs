@@ -57,5 +57,18 @@ if [ ! -e /dev/zfs ]; then
     echo "[webzfs]          and run the container privileged with /dev mounted." >&2
 fi
 
+# (JQHA): Start cron for scheduled tasks; the app rewrites its crontab block from the saved schedules at startup.
+if [ "${WEBZFS_SCHEDULER:-}" = "cron" ]; then
+    if command -v cron >/dev/null 2>&1; then
+        if cron; then
+            echo "[webzfs] Started cron for scheduled tasks"
+        else
+            echo "[webzfs] WARNING: cron did not start; scheduled tasks will not run" >&2
+        fi
+    else
+        echo "[webzfs] WARNING: WEBZFS_SCHEDULER=cron but cron is not installed; scheduled tasks will not run" >&2
+    fi
+fi
+
 cd "${APP_DIR}"
 exec "$@"

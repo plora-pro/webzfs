@@ -48,6 +48,7 @@ FROM ${BASE_IMAGE} AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
 
 # zfsutils-linux lives in Debian's "contrib" component.
+# (CUGP): cron runs WebZFS scheduled tasks; the packages' own cron jobs are removed so the host's scrub/trim jobs never run twice.
 RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
       sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources; \
     fi \
@@ -59,8 +60,9 @@ RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
       sanoid mbuffer pv lzop zstd openssh-client \
       util-linux lsof procps kmod udev \
       libpam-modules libpam-runtime libsodium23 \
-      sudo rsync ca-certificates tini bash \
- && rm -rf /var/lib/apt/lists/*
+      sudo rsync ca-certificates tini bash cron \
+ && rm -rf /var/lib/apt/lists/* \
+ && rm -f /etc/cron.d/* /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/* /etc/cron.yearly/*
 
 WORKDIR /opt/webzfs
 
@@ -82,7 +84,8 @@ ENV HOME=/opt/webzfs \
     PYTHONPATH=/opt/webzfs \
     PYTHONUNBUFFERED=1 \
     BIND_IP=0.0.0.0 \
-    PORT=26619
+    PORT=26619 \
+    WEBZFS_SCHEDULER=cron
 
 VOLUME ["/opt/webzfs/.config/webzfs"]
 EXPOSE 26619

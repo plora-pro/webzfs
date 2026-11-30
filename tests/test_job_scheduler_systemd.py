@@ -18,6 +18,7 @@ def systemd_env(tmp_path, monkeypatch):
     monkeypatch.setattr(job_scheduler, "_generated_unit_dir", lambda: generated)
     monkeypatch.setattr(job_scheduler, "SYSTEMD_UNIT_DIR", str(system))
     monkeypatch.setattr(job_scheduler, "_is_linux", lambda: True)
+    monkeypatch.delenv(job_scheduler.SCHEDULER_ENV, raising=False)
     monkeypatch.setattr(job_scheduler, "_service_user", lambda: "webzfs")
     monkeypatch.setattr(job_scheduler, "_service_group", lambda: "webzfs")
 
