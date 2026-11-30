@@ -33,6 +33,7 @@ import os
 import platform
 import pwd
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -84,6 +85,14 @@ def _is_linux() -> bool:
     return platform.system() == "Linux"
 
 
+SCHEDULER_ENV = "WEBZFS_SCHEDULER"  # "cron" makes Linux use the crontab block instead of systemd timers
+
+
+# (EHCC): True when tasks go to systemd timers; Linux without WEBZFS_SCHEDULER=cron.
+def _uses_systemd() -> bool:
+    return _is_linux() and os.environ.get(SCHEDULER_ENV, "").strip().lower() != "cron"
+
+
 def _python_executable() -> str:
     """Absolute path to the venv Python running this application."""
     return sys.executable
@@ -131,6 +140,12 @@ def runner_command(task_type: str, task_id: Any) -> str:
         f"{_python_executable()} -m services.task_runner "
         f"--task-type {task_type} --task-id {sanitize_task_id(task_id)}"
     )
+
+
+# (XUIZ): PATH assignment for a cron line, so the runner finds zpool and smartctl like the web app does.
+def _cron_path_assignment() -> str:
+    path = os.environ.get("PATH", "")
+    return f"PATH={shlex.quote(path)} " if path else ""
 
 
 def collect_scheduled_tasks() -> List[Dict[str, Any]]:
@@ -239,7 +254,7 @@ class TaskScheduler:
 
     def get_registration_error(self, task_type: str, task_id: Any) -> str:
         """Return a cross-worker registration failure without calling systemctl."""
-        if not _is_linux():
+        if not _uses_systemd():
             return ""
         try:
             path = self._error_path(unit_base_name(task_type, task_id))
@@ -273,7 +288,7 @@ class TaskScheduler:
             self.unregister_task(task_type, task_id)
             return
 
-        if _is_linux():
+        if _uses_systemd():
             base_name = unit_base_name(task_type, task_id)
             with self._unit_lock():
                 try:
@@ -283,15 +298,17 @@ class TaskScheduler:
                     raise
                 self._clear_error(base_name)
         else:
-            self._sync_crontab_block()
+            with self._unit_lock():
+                self._sync_crontab_block()
 
     def unregister_task(self, task_type: str, task_id: Any) -> None:
         """Remove the OS schedule entry for a task."""
-        if _is_linux():
+        if _uses_systemd():
             with self._unit_lock():
                 self._remove_systemd_units(task_type, task_id)
         else:
-            self._sync_crontab_block()
+            with self._unit_lock():
+                self._sync_crontab_block()
 
     def sync_all(self) -> None:
         """Reconcile OS scheduler state with all four schedule stores.
@@ -300,11 +317,12 @@ class TaskScheduler:
         deleted tasks. The root-running Linux updater handles legacy
         Syncoid-only unit files.
         """
-        if _is_linux():
+        if _uses_systemd():
             with self._unit_lock():
                 self._sync_systemd(collect_scheduled_tasks())
         else:
-            self._sync_crontab_block(collect_scheduled_tasks())
+            with self._unit_lock():
+                self._sync_crontab_block(collect_scheduled_tasks())
 
     def _sync_systemd(self, tasks: List[Dict[str, Any]]) -> None:
         """Rebuild enabled Linux timers from the authoritative schedule stores."""
@@ -354,7 +372,7 @@ class TaskScheduler:
 
     def get_scheduler_status(self, task_type: str, task_id: Any) -> Dict[str, Any]:
         """Return best-effort OS scheduler state for a task (for the UI)."""
-        if _is_linux():
+        if _uses_systemd():
             timer_name = f"{unit_base_name(task_type, task_id)}.timer"
             error_message = self.get_registration_error(task_type, task_id)
             if error_message:
@@ -584,6 +602,7 @@ class TaskScheduler:
             command = (
                 f"cd {_app_directory()} && "
                 f"HOME={_app_directory()} "
+                f"{_cron_path_assignment()}"
                 f"{runner_command(task['task_type'], task['task_id'])} "
                 f">> {log_path} 2>&1"
             )

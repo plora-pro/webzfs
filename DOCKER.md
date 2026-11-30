@@ -54,9 +54,12 @@ address).
   the host kernel module on a compatible release. For a different
   version, build with `--build-arg BASE_IMAGE=...` (Debian-based).
 - **Scheduled tasks** (scheduled scrubs, SMART tests, syncoid jobs,
-  health reports) are registered as host systemd timers on Linux. A
-  container has no systemd, so scheduling from the UI does not work.
-  Schedule those with host cron/systemd, or run sanoid on the host.
+  health reports) run from cron *inside the container*: the image sets
+  `WEBZFS_SCHEDULER=cron` and the entrypoint starts cron. They run only
+  while the container runs, and the schedules live in the data volume, so
+  they come back after a restart. The image removes the cron jobs Debian
+  packages ship (zfsutils-linux's monthly scrub and trim), so it never
+  duplicates the host's own. See `documents/code-docs/container-scheduler.md`.
 - **Systemd service pages** and `journalctl` views show the container,
   not the host. Mount `/var/log:/var/log:ro` for file-based host logs.
 - **Mounted datasets:** `zpool import` / `zfs mount` run inside the
