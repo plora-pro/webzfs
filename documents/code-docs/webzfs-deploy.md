@@ -3,7 +3,7 @@
 ## (TPID) .github/workflows/webzfs-deploy.yml
 
 Deploys a release to the **WebZFS** compose service in Dokploy (project **Administrative**, compose ID
-`9clKKh5wTMl5NEkMJBkjP`), which runs `127.0.0.1:11777/webzfs:latest` on the Dokploy server, LAN port 11779.
+`9clKKh5wTMl5NEkMJBkjP`), which runs `127.0.0.1:11783/webzfs:latest` (Nexus `docker-hosted`) on the Dokploy server, LAN port 11779.
 
 | Started by | Deploys |
 | ---------- | ------- |
@@ -48,7 +48,7 @@ step outputs.)
 
 Runs only when the registry doesn't have the version. Builds it from the git tag `v<version>` if it exists, else
 from the checked-out commit if its `VERSION` is that version; otherwise fails, because there is no source for it.
-Builds like the release (`--pull --provenance=false`, OCI labels) and pushes `<image>:<version>`. It never creates a
+Builds like the release (`--pull --provenance=false --build-arg PACKAGE_MIRROR`, OCI labels) and pushes `<image>:<version>`. It never creates a
 git tag: tags are made only by `webzfs-build`.
 
 ### (EXDP) Point latest step
