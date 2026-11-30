@@ -139,11 +139,16 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic ${auth}" push origin "refs/tags/v${VERSION}"
           echo "### Tagged \`v${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
 
-      # (CEDP): Always runs: logs out and removes every image, cache and volume of the build.
+      # (CEDP): Always runs: logs out and removes the build's images, containers and volumes; keeps base images and a capped layer cache.
       - name: Clean up
         if: always()
         run: |
           docker logout "${DOCKER_REGISTRY:-}" || true
           rm -rf "$DOCKER_CONFIG"
-          docker system prune -af --volumes
+          docker container prune -f
+          docker images --format '{{.Repository}}:{{.Tag}}' | grep -E "(^|/)${IMAGE_NAME}:" | xargs -r docker rmi -f || true
+          docker image prune -f
+          docker volume prune -af
+          docker builder prune -f --filter until=168h
+          docker builder prune -f --max-used-space 20GB || docker builder prune -f --keep-storage 20GB
           docker system df

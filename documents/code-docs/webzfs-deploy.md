@@ -108,5 +108,6 @@ answer seen; success writes them to the job summary.
 
 ### (NCGV) Clean up step
 
-Always runs: logs out of the registry, deletes the Docker config folder, and runs
-`docker system prune -af --volumes` on the runner's own Docker engine.
+Always runs: logs out of the registry, deletes the Docker config folder, and removes what the run made while
+keeping the base images and a capped layer cache, the same commands as the build's clean up step
+([webzfs-build.md](webzfs-build.md#cedp-clean-up-step)).
