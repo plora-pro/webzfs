@@ -18,7 +18,8 @@ ARG NODE_IMAGE=node:22-trixie-slim
 FROM ${NODE_IMAGE} AS assets
 WORKDIR /build
 COPY package.json package-lock.json postcss.config.js tailwind.config.js ./
-RUN npm ci --no-audit --no-fund
+# (TNQG): Cache mounts keep npm, pip and apt downloads on the build engine, so a changed dependency list fetches only what is new.
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY src ./src
 COPY templates ./templates
 COPY static ./static
@@ -29,16 +30,18 @@ RUN npm run build:css
 ################################
 FROM ${BASE_IMAGE} AS python-build
 ENV DEBIAN_FRONTEND=noninteractive \
-    PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
-RUN apt-get update \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+ && apt-get update \
  && apt-get install -y --no-install-recommends \
       python3 python3-venv python3-dev build-essential pkg-config \
-      libsodium-dev libffi-dev libssl-dev libpam0g-dev \
- && rm -rf /var/lib/apt/lists/*
+      libsodium-dev libffi-dev libssl-dev libpam0g-dev
 COPY requirements.txt /tmp/requirements.txt
 # The venv lives at its final path so its shebangs stay valid when copied.
-RUN python3 -m venv /opt/webzfs/.venv \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m venv /opt/webzfs/.venv \
  && SODIUM_INSTALL=system /opt/webzfs/.venv/bin/pip install -r /tmp/requirements.txt
 
 ################################
@@ -49,7 +52,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # zfsutils-linux lives in Debian's "contrib" component.
 # (CUGP): cron runs WebZFS scheduled tasks; the packages' own cron jobs are removed so the host's scrub/trim jobs never run twice.
-RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+ && if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
       sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources; \
     fi \
  && apt-get update \
@@ -61,7 +67,6 @@ RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
       util-linux lsof procps kmod udev \
       libpam-modules libpam-runtime libsodium23 \
       sudo rsync ca-certificates tini bash cron \
- && rm -rf /var/lib/apt/lists/* \
  && rm -f /etc/cron.d/* /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/* /etc/cron.yearly/*
 
 WORKDIR /opt/webzfs

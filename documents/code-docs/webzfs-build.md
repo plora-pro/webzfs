@@ -97,6 +97,40 @@ the registry, skips the build and push, and creates the tag.
 
 ### (CEDP) Clean up step
 
-Always runs, also after a failed or cancelled build: logs out of the registry, deletes the Docker config folder,
-and runs `docker system prune -af --volumes`. The Docker engine belongs to this runner alone, so this drops the
-images, build cache, pulled base images, stopped containers and unused volumes.
+Always runs, also after a failed or cancelled build. It removes what the run made and keeps what the next build
+can reuse (decided 2026-11-30, to stop every build starting from nothing):
+
+1. logs out of the registry and deletes the Docker config folder;
+2. removes stopped containers (`docker container prune -f`);
+3. removes every `webzfs` image, local or registry-named (`<registry>/webzfs:<tag>`), and then dangling images;
+4. removes unused volumes (`docker volume prune -af`);
+5. trims the build cache: entries unused for 7 days go (`docker builder prune --filter until=168h`), then the rest is
+   capped at 20 GB (`--max-used-space 20GB`, or `--keep-storage 20GB` on an older Docker CLI);
+6. prints `docker system df`.
+
+Base images (`debian:trixie-slim`, `node:22-trixie-slim`) and the layer cache stay on the runner's Docker engine
+(its `dind-data` volume), so the next build reuses every unchanged step, including the `apt-get` and `pip` layers.
+The engine belongs to this runner alone and fork pull requests never run on it, so only this organisation's own
+branches share the cache. Cache entries are matched by the exact instruction and its inputs, so a changed
+Dockerfile line or dependency file rebuilds from that step on.
+
+## (TNQG) Dockerfile cache mounts
+
+The `Dockerfile` mounts BuildKit caches on the steps that download packages:
+
+| Step | Cache mount |
+| ---- | ----------- |
+| `npm ci` (assets stage) | `/root/.npm` |
+| `apt-get install` (python-build and runtime stages) | `/var/cache/apt` and `/var/lib/apt/lists`, `sharing=locked` |
+| `pip install` (python-build stage) | `/root/.cache/pip` |
+
+The mounts are not part of the image, so it is the same as before. When a step's layer is reused, they are not
+touched. When it reruns (for example after `requirements.txt` or `package-lock.json` changed), only new or changed
+packages are downloaded; the rest come from the mount. For that:
+
+- each apt step deletes `/etc/apt/apt.conf.d/docker-clean` (Debian images ship it to empty the package cache after
+  every install) and no longer deletes `/var/lib/apt/lists` itself: both folders are mounts, so nothing of them ends
+  up in the layer;
+- the python-build stage no longer sets `PIP_NO_CACHE_DIR=1`.
+
+The mounts live in the runner's build cache and are trimmed with it by the [clean up step](#cedp-clean-up-step).
