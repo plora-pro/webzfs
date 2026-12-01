@@ -38,7 +38,7 @@ Either way it removes everything the build produced at the end.
   example registry web consoles) then see its real size. The image's OCI labels still record its version, commit
   and source.
 - The image is built with `docker build` directly: webzfs has no `build-scripts/build.sh` (an exception, see
-  [service-application-exceptions.md](../service-application-exceptions.md#build-deploymd-buildsh)).
+  [service-application-exceptions.md](../service-application-specific-rules/service-application-exceptions.md#build-deploymd-buildsh)).
 
 ### (TXZY) skip_if_present input
 
