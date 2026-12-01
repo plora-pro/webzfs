@@ -1,8 +1,16 @@
 # WebZFS - ZFS Web Management Interface
 
 > **About this fork.** This is a fork of the original WebZFS project,
-> [webzfs/webzfs](https://github.com/webzfs/webzfs). The only addition is **Docker support**: a
-> `Dockerfile`, Docker Compose files and [DOCKER.md](DOCKER.md), which explains how to run WebZFS in a container.
+> [webzfs/webzfs](https://github.com/webzfs/webzfs). It adds:
+>
+> - **Docker support**: a `Dockerfile`, Docker Compose files and [DOCKER.md](DOCKER.md), which explains how to run
+>   WebZFS in a container;
+> - an optional **`LOGIN_DISABLED`** setting that turns the login off, for trusted networks only
+>   ([details](documents/code-docs/login-disabled.md));
+> - **scheduled tasks in the container**: they run from cron (the scheduler backend upstream uses on FreeBSD and
+>   NetBSD), because systemd timers can't run there ([details](documents/code-docs/container-scheduler.md));
+> - **CI and deployment**: GitHub workflows that check, build, release and deploy the image, and a `VERSION` file.
+>
 > Everything else is the original project, unchanged.
 >
 > **The Docker support was written by AI** (Claude, by Anthropic), not by the original author. It is not part of

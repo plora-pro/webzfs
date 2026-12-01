@@ -1,13 +1,5 @@
 # syntax=docker/dockerfile:1
-#
-# WebZFS container image.
-#
-# The container ships the web application plus every userland tool it
-# drives (zfs/zpool/zdb, smartctl, sanoid/syncoid, lsblk/blkid, lsof...).
-# The ZFS *kernel module* must still come from the host: run the
-# container privileged with /dev mounted (see docker-compose.yml and
-# DOCKER.md). Keep the image's OpenZFS userland close to the host
-# module version; override BASE_IMAGE if they drift apart.
+# (FXNT): WebZFS container image: the app plus the ZFS and disk tools it drives; the ZFS kernel module comes from the host.
 
 ARG BASE_IMAGE=debian:trixie-slim
 ARG NODE_IMAGE=node:22-trixie-slim
@@ -51,7 +43,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       libsodium-dev libffi-dev libssl-dev libpam0g-dev \
  && if [ -f /tmp/debian.sources.orig ]; then mv /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources; fi
 COPY requirements.txt /tmp/requirements.txt
-# The venv lives at its final path so its shebangs stay valid when copied.
 # (PPMR): With a package mirror, pip installs from its PyPI group (plain HTTP, so its host is trusted).
 RUN --mount=type=cache,target=/root/.cache/pip \
     if [ -n "$PACKAGE_MIRROR" ]; then \
@@ -68,7 +59,6 @@ FROM ${BASE_IMAGE} AS runtime
 ARG PACKAGE_MIRROR
 ENV DEBIAN_FRONTEND=noninteractive
 
-# zfsutils-linux lives in Debian's "contrib" component.
 # (CUGP): cron runs WebZFS scheduled tasks; the packages' own cron jobs are removed so the host's scrub/trim jobs never run twice.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
@@ -106,9 +96,7 @@ RUN chmod 0755 /usr/local/bin/webzfs-entrypoint \
  && rm -f /opt/webzfs/install*.sh /opt/webzfs/update*.sh \
  && mkdir -p /opt/webzfs/.config/webzfs
 
-# The app runs as root inside the container, so it calls zfs/zpool/etc.
-# directly instead of through sudo (see services/utils.py).
-# Real environment variables override values from .env.
+# (ICAG): Runtime environment: the app runs as root and calls the ZFS tools without sudo; real variables override .env.
 ENV HOME=/opt/webzfs \
     PATH=/opt/webzfs/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PYTHONPATH=/opt/webzfs \

@@ -1,6 +1,5 @@
 #!/bin/bash
-# WebZFS container entrypoint: prepares persistent state, the login
-# account, and then execs the server (gunicorn by default).
+# (MGSW): Container entrypoint: prepares the data volume, .env and the login account, then execs the server.
 set -euo pipefail
 
 APP_DIR=/opt/webzfs
@@ -9,7 +8,6 @@ ENV_FILE="${DATA_DIR}/webzfs.env"
 
 mkdir -p "${DATA_DIR}/progress" "${DATA_DIR}/logs" "${DATA_DIR}/generated/systemd"
 
-# Persistent .env kept in the data volume, linked to where the app reads it.
 if [ ! -f "${ENV_FILE}" ]; then
     echo "[webzfs] Creating ${ENV_FILE} from .env.example"
     cp "${APP_DIR}/.env.example" "${ENV_FILE}"
@@ -18,7 +16,6 @@ if [ ! -f "${ENV_FILE}" ]; then
 fi
 ln -sfn "${ENV_FILE}" "${APP_DIR}/.env"
 
-# Pre-create JSON data files (same defaults as install_linux.sh).
 init_json() { [ -f "${DATA_DIR}/$1" ] || echo "$2" > "${DATA_DIR}/$1"; }
 init_json replication_history.json   '{"executions": [], "next_id": 1}'
 init_json notification_log.json      '{"notifications": []}'
@@ -29,8 +26,6 @@ init_json smart_scheduled_tests.json '{}'
 init_json health_reports.json        '{"reports": []}'
 init_json health_schedules.json      '{"schedules": [], "next_id": 1}'
 
-# WebZFS authenticates through PAM against this container's /etc/shadow.
-# Create (or refresh) a login account from the environment on every start.
 ADMIN_USER="${WEBZFS_ADMIN_USER:-}"
 ADMIN_PASSWORD="${WEBZFS_ADMIN_PASSWORD:-}"
 if [ -n "${WEBZFS_ADMIN_PASSWORD_FILE:-}" ] && [ -f "${WEBZFS_ADMIN_PASSWORD_FILE}" ]; then

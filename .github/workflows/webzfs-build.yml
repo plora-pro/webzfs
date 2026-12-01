@@ -81,9 +81,11 @@ jobs:
           else
             echo "image=${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
           fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "publish=${PUBLISH}" >> "$GITHUB_OUTPUT"
-          echo "released=${released}" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=${version}"
+            echo "publish=${PUBLISH}"
+            echo "released=${released}"
+          } >> "$GITHUB_OUTPUT"
           echo "Version ${version} (newest tag: ${newest:-none}), publish: ${PUBLISH}, released: ${released}"
 
       - name: Docker engine

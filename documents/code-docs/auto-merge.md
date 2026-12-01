@@ -17,7 +17,7 @@ the job summary). Failed or cancelled check runs and pull requests from forks ne
 
 - **Job:** `auto-merge`, runner `[self-hosted, dokploy]`, 5-minute timeout.
 - **Permissions:** `checks: read` for the job's own `GITHUB_TOKEN`, used only by the [check results
-  step](#prug-check-results-step). Every other GitHub call uses **`PR_MERGE_TOKEN`** from the runner (the
+  step](#ubsw-check-results-step). Every other GitHub call uses **`PR_MERGE_TOKEN`** from the runner (the
   DC101-Ops token: Contents and Pull requests read and write). The merge has to use a personal access token: a merge
   made with `GITHUB_TOKEN` would not start the release build. Check runs are read with `GITHUB_TOKEN` because a
   fine-grained personal access token cannot have the Checks permission, and without it GitHub answers 403
