@@ -13,8 +13,9 @@ Either way it removes everything the build produced at the end.
 
 - **Job name:** `build`. The ruleset on `main` requires it, next to `version-check`, so a pull request can merge
   only after its build succeeded. Never rename it.
-- **Runner:** `dokploy-runner-1` (plora-pro organization, labels `self-hosted`, `dokploy`). Docker commands go
-  to the runner's own Docker-in-Docker sidecar, not to the host's Docker engine. A pull request from a **fork**
+- **Runner:** any of the plora-pro organization's four runners `dokploy-runner-1` to `dokploy-runner-4` (labels
+  `self-hosted`, `dokploy`). Docker commands go to that runner's own Docker-in-Docker sidecar, not to the host's
+  Docker engine. A pull request from a **fork**
   never runs there: its job runs on `ubuntu-latest` and fails at once ([Refuse fork pull request](#ahrb-refuse-fork-pull-request-step)).
 - **Publishing** (registry login, registry check, push, release tag) happens only when the event is not a pull
   request **and** the ref is `main`; the Version step outputs that as `publish`. A `workflow_dispatch` on another
@@ -134,9 +135,9 @@ can reuse (decided 2026-11-30, to stop every build starting from nothing):
 6. prints `docker system df`.
 
 Base images (`debian:trixie-slim`, `node:22-trixie-slim`) and the layer cache stay on the runner's Docker engine
-(its `dind-data` volume), so the next build reuses every unchanged step, including the `apt-get` and `pip` layers.
-The engine belongs to this runner alone and fork pull requests never run on it, so only this organisation's own
-branches share the cache. Cache entries are matched by the exact instruction and its inputs, so a changed
+(each runner has its own engine and cache volume), so the next build on that runner reuses every unchanged step,
+including the `apt-get` and `pip` layers. A build on another runner uses that runner's cache. Each engine belongs to
+its runner alone and fork pull requests never run on it, so only this organisation's own branches share a cache. Cache entries are matched by the exact instruction and its inputs, so a changed
 Dockerfile line or dependency file rebuilds from that step on.
 
 ## (TNQG) Dockerfile cache mounts
@@ -169,8 +170,19 @@ The `Dockerfile` takes an optional build argument `PACKAGE_MIRROR`: the base URL
 | Step | With `PACKAGE_MIRROR` |
 | ---- | --------------------- |
 | `npm ci` (assets stage) | `--registry=<mirror>/npm-group/` |
-| `apt-get` (python-build and runtime stages) **(APMR)** | `debian.sources` points at `<mirror>/debian-trixie` and `<mirror>/debian-trixie-security` for that step only; the original file is put back, so the image keeps the public Debian sources |
-| `pip install` (python-build stage) **(PPMR)** | `PIP_INDEX_URL=<mirror>/pypi-group/simple`, and the mirror's host as `PIP_TRUSTED_HOST` (plain HTTP) |
+| `apt-get` (python-build and runtime stages) | see [(APMR)](#apmr-apt-through-the-mirror) |
+| `pip install` (python-build stage) | see [(PPMR)](#ppmr-pip-through-the-mirror) |
 
 The packages are the same (Nexus proxies npmjs, PyPI and Debian, whose signatures apt still checks), so the image
 is the same; the mirror only keeps the downloads on the LAN. The cache mounts still apply.
+
+### (APMR) apt through the mirror
+
+In the python-build and runtime stages, with `PACKAGE_MIRROR` set, `debian.sources` points at
+`<mirror>/debian-trixie` and `<mirror>/debian-trixie-security` for that step only; the original file is put back,
+so the image keeps the public Debian sources.
+
+### (PPMR) pip through the mirror
+
+In the python-build stage, with `PACKAGE_MIRROR` set, pip installs with `PIP_INDEX_URL=<mirror>/pypi-group/simple`,
+and the mirror's host as `PIP_TRUSTED_HOST` (plain HTTP).

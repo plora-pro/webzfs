@@ -126,7 +126,7 @@ jobs:
           BRANCH: ${{ steps.pr.outputs.branch }}
         run: |
           set -euo pipefail
-          [ -n "$BRANCH" ] && [ "$BRANCH" != main ] || { echo "Not deleting branch '${BRANCH}'"; exit 0; }
+          if [ -z "$BRANCH" ] || [ "$BRANCH" = main ]; then echo "Not deleting branch '${BRANCH}'"; exit 0; fi
           code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
             -H "Authorization: Bearer ${PR_MERGE_TOKEN}" -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
