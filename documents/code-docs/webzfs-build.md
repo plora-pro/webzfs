@@ -37,7 +37,7 @@ Either way it removes everything the build produced at the end.
   example registry web consoles) then see its real size. The image's OCI labels still record its version, commit
   and source.
 - The image is built with `docker build` directly; it will call `build-scripts/build.sh` once that exists
-  (`agent-rules/build-deploy.md`).
+  (`project-guidelines/project-generic-rules/build-deploy.md`).
 
 ### (TXZY) skip_if_present input
 

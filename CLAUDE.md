@@ -1,9 +1,9 @@
 # webzfs agent rules
 
-This project follows the shared agent rules in the `agent-rules` folder at the gps-tracker root:
+This project follows the gps-tracker project guidelines in the `project-guidelines` folder at the gps-tracker root:
 
-@../../agent-rules/agent-rules-root.md
+@../../project-guidelines/project-guidelines-root.md
 
-Where webzfs differs from them (these override the shared rules):
+Where webzfs differs from them (these override the project guidelines):
 
 @agent-rule-exceptions.md
