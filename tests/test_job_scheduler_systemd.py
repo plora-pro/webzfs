@@ -7,6 +7,7 @@ from jinja2 import Environment, FileSystemLoader
 from services import job_scheduler
 
 
+# (HRQK): Fork change: clears WEBZFS_SCHEDULER so these tests always take the systemd backend.
 @pytest.fixture
 def systemd_env(tmp_path, monkeypatch):
     generated = tmp_path / "generated"

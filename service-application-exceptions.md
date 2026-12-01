@@ -3,16 +3,38 @@
 Where webzfs differs from the gps-tracker project guidelines in `../../project-guidelines/` (see `project-guidelines-root.md` section 4). Each
 entry overrides the named rule, for webzfs only.
 
+## build-deploy.md: build.sh
+
+- **Overrides:** [build-deploy.md, build.sh](../../project-guidelines/project-generic-rules/build-deploy.md#buildsh), and the templates in
+  [github-deployment.md, The build workflow](../../project-guidelines/project-generic-rules/github-deployment.md#the-build-workflow) and
+  [The deploy workflow](../../project-guidelines/project-generic-rules/github-deployment.md#the-deploy-workflow), which call `build-scripts/build.sh`.
+- **Instead:** there is no `build-scripts/build.sh`. The build and deploy workflows run `docker build` themselves
+  on the repository's `Dockerfile` (image name from the job's `IMAGE_NAME` env, `webzfs`), with the same
+  options `build.sh` would use: `--pull --provenance=false --build-arg PACKAGE_MIRROR`, the OCI labels
+  `version`, `revision` and `source`, and the tag `<image>:<version>`. Everything else (version backstop,
+  registry check, push, release tag, deploy, clean up) follows the templates
+  ([webzfs-build.md](documents/code-docs/webzfs-build.md), [webzfs-deploy.md](documents/code-docs/webzfs-deploy.md)).
+- **Why:** upstream webzfs is meant to run without Docker. The fork added Docker, which partly breaks that way of
+  running, so webzfs is built and run directly with Docker.
+- **Decided:** 2026-12-01.
+
 ## build-deploy.md: local-run.sh
 
-- **Overrides:** [build-deploy.md, local-run.sh](../../project-guidelines/project-generic-rules/build-deploy.md#local-runsh): the mode without an argument,
-  and the container's name.
-- **Instead:**
-  - **No direct mode.** `build-scripts/local-run.sh` without an argument does not run the app: it exits non-zero
-    with a message to use `local-run.sh container`. So `local-run.pid` and `local-run.log` are not used.
-  - **Throw-away test container.** `local-run.sh container` names the container `webzfs-test-<4 random letters>`
-    (for example `webzfs-test-qxrt`), so it is plainly a disposable test container. It also gives it the label
-    `local-run=webzfs`, and finds and removes the previous test container by that label instead of by name.
-- **Why:** webzfs drives `zfs`, `zpool` and other root tools through sudo rules that only `install_linux.sh`
-  sets up; a direct run on a development host would start but not work. The container runs them as root.
-- **Decided:** 2026-11-29.
+- **Overrides:** [build-deploy.md, local-run.sh](../../project-guidelines/project-generic-rules/build-deploy.md#local-runsh).
+- **Instead:** there is no `build-scripts/local-run.sh`, no `local-container.env.example` and no `local-run.*`
+  lines in `.gitignore`. webzfs runs only as its Docker container: locally with `docker compose`
+  (`docker-compose.yml`, see [DOCKER.md](DOCKER.md)), deployed as the Dokploy service.
+- **Why:** upstream webzfs is meant to run without Docker. The fork added Docker, which partly breaks that way of
+  running, so webzfs is built and run directly with Docker.
+- **Decided:** 2026-12-01.
+
+## agents-guidelines.md: 7. Version Control
+
+- **Overrides:** [agents-guidelines.md, 7. Version Control](../../project-guidelines/project-generic-rules/agents-guidelines.md#7-version-control), "No AI
+  Mention in Commits", for older commits only.
+- **Instead:** the five commits made on 2026-11-29, before the rule reached this repository (`bce78b9`,
+  `30aebfb`, `78ad692`, `f7cf080`, `76c78d0`), keep their `Co-Authored-By` trailers; history is not
+  rewritten. Every newer commit follows the rule.
+- **Why:** they are on the protected `main` with release tags after them; rewriting them would need a ruleset
+  bypass and would move every tag.
+- **Decided:** 2026-12-01.

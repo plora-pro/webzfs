@@ -63,7 +63,7 @@ address).
 - **Systemd service pages** and `journalctl` views show the container,
   not the host. Mount `/var/log:/var/log:ro` for file-based host logs.
 - **Mounted datasets:** `zpool import` / `zfs mount` run inside the
-  container's mount namespace. The compose files bind `/mnt:/mnt:rshared`
+  container's mount namespace. The compose file binds `/mnt:/mnt:rshared`
   so those mounts appear on the host (and host mounts appear in the
   container). Add an `rshared` line for every mountpoint outside `/mnt`
   (for example `- /tank:/tank:rshared`; a pool named `tank` mounts at

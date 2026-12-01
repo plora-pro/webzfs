@@ -3,7 +3,7 @@
 > **About this fork.** This is a fork of the original WebZFS project,
 > [webzfs/webzfs](https://github.com/webzfs/webzfs). It adds:
 >
-> - **Docker support**: a `Dockerfile`, Docker Compose files and [DOCKER.md](DOCKER.md), which explains how to run
+> - **Docker support**: a `Dockerfile`, a Docker Compose file and [DOCKER.md](DOCKER.md), which explains how to run
 >   WebZFS in a container;
 > - an optional **`LOGIN_DISABLED`** setting that turns the login off, for trusted networks only
 >   ([details](documents/code-docs/login-disabled.md));
