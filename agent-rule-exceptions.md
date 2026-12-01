@@ -1,11 +1,11 @@
 # webzfs agent rule exceptions
 
-Where webzfs differs from the shared rules in `../../agent-rules/` (see `agent-rules-root.md` section 9). Each
+Where webzfs differs from the gps-tracker project guidelines in `../../project-guidelines/` (see `project-guidelines-root.md` section 5). Each
 entry overrides the named rule, for webzfs only.
 
 ## build-deploy.md: local-run.sh
 
-- **Overrides:** [build-deploy.md, local-run.sh](../../agent-rules/build-deploy.md#local-runsh): the mode without an argument,
+- **Overrides:** [build-deploy.md, local-run.sh](../../project-guidelines/project-generic-rules/build-deploy.md#local-runsh): the mode without an argument,
   and the container's name.
 - **Instead:**
   - **No direct mode.** `build-scripts/local-run.sh` without an argument does not run the app: it exits non-zero

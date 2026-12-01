@@ -1,6 +1,6 @@
 # Versioning
 
-webzfs follows the shared release versioning rule, `agent-rules/build-deploy.md` and `agent-rules/github-deployment.md` (at the gps-tracker root): the
+webzfs follows the shared release versioning rule, `project-guidelines/project-generic-rules/build-deploy.md` and `project-guidelines/project-generic-rules/github-deployment.md` (at the gps-tracker root): the
 version is `yyyy.mm.dd.N` in the `VERSION` file at the repository root, the developer raises it in every pull
 request, and the pipelines fail when it isn't newer. This file documents webzfs's implementation.
 
