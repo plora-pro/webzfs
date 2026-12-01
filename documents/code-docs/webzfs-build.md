@@ -37,8 +37,8 @@ Either way it removes everything the build produced at the end.
   image index holding the image plus a build-provenance record. Registry tools that don't follow indexes (for
   example registry web consoles) then see its real size. The image's OCI labels still record its version, commit
   and source.
-- The image is built with `docker build` directly; it will call `build-scripts/build.sh` once that exists
-  (`project-guidelines/project-generic-rules/build-deploy.md`).
+- The image is built with `docker build` directly: webzfs has no `build-scripts/build.sh` (an exception, see
+  `service-application-exceptions.md`).
 
 ### (TXZY) skip_if_present input
 

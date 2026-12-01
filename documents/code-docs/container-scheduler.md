@@ -21,11 +21,11 @@ How it fits together:
    block from the schedule files in the data volume (`/opt/webzfs/.config/webzfs`). The crontab itself is not in a
    volume and is lost when the container is recreated; this rebuild brings it back.
 4. Each cron line runs `python -m services.task_runner --task-type <type> --task-id <id>` from `/opt/webzfs` with
-   `HOME` and `PATH` set ([XUIZ](#xuiz-_cron_path_assignment)), and appends its output to
+   `HOME` and `PATH` set ([UHBD](#uhbd-taskscheduler_sync_crontab_block)), and appends its output to
    `/opt/webzfs/webzfs_tasks.log` (inside the container, not kept across restarts). Results and history are written
    by the runner to the data volume, so they show in the UI as before.
-5. Every crontab write holds the same file lock (`generated/systemd/.lock` in the data volume) that the systemd
-   backend uses, because each gunicorn worker runs the startup sync.
+5. Every crontab write holds the same file lock that the systemd backend uses
+   ([LCSU](#lcsu-taskschedulerregister_task)).
 
 Limits:
 
@@ -36,9 +36,8 @@ Limits:
 ## (EHCC) _uses_systemd
 
 In `services/job_scheduler.py`. True only on Linux when `WEBZFS_SCHEDULER` is not `cron` (case-insensitive,
-surrounding spaces ignored). `register_task`, `unregister_task`, `sync_all`, `get_registration_error` and
-`get_scheduler_status` call it instead of `_is_linux()`, so with `cron` set every one of them takes the crontab
-path. FreeBSD and NetBSD always take the crontab path, as before.
+surrounding spaces ignored). The `TaskScheduler` methods below call it instead of `_is_linux()`, so with `cron` set
+every one of them takes the crontab path. FreeBSD and NetBSD always take the crontab path, as before.
 
 ## (XUIZ) _cron_path_assignment
 
@@ -46,6 +45,47 @@ In `services/job_scheduler.py`. Returns `PATH=<the web app's PATH> ` (shell-quot
 an empty string when the app has no `PATH`. cron starts jobs with a minimal `PATH` (`/usr/bin:/bin`), which on
 Debian misses `/usr/sbin`, where `zpool`, `zfs` and `smartctl` live; with the app's own `PATH` the runner finds the
 same tools the web interface uses. It applies to the BSD crontab lines too.
+
+## Fork changes in upstream TaskScheduler methods
+
+`TaskScheduler` in `services/job_scheduler.py` is upstream code; these methods carry fork edits. Upstream's own
+docstrings are kept.
+
+### (QFKI) TaskScheduler.get_registration_error
+
+Checks `_uses_systemd()` instead of `_is_linux()`: with the cron backend there are no systemd registration errors,
+so it returns an empty string.
+
+### (LCSU) TaskScheduler.register_task
+
+Chooses the backend with `_uses_systemd()` instead of `_is_linux()`. The crontab path now holds the unit lock
+(`generated/systemd/.lock` in the data volume, the same lock the systemd path uses) around `_sync_crontab_block`,
+because every gunicorn worker runs the startup sync and two writers would otherwise race on the crontab.
+
+### (YEXJ) TaskScheduler.unregister_task
+
+The same two changes as [register_task](#lcsu-taskschedulerregister_task): backend chosen with `_uses_systemd()`,
+and the crontab rewrite under the unit lock.
+
+### (ZTCL) TaskScheduler.sync_all
+
+The same two changes as [register_task](#lcsu-taskschedulerregister_task). Called at startup by
+`reconcile_scheduled_tasks`, it rebuilds the crontab block from the schedule files.
+
+### (EPWY) TaskScheduler.get_scheduler_status
+
+Chooses the backend with `_uses_systemd()`, so with the cron backend the UI shows `cron` / `root crontab` /
+`managed`.
+
+### (UHBD) TaskScheduler._sync_crontab_block
+
+Each generated cron line now has the app's `PATH` after `HOME`, from [_cron_path_assignment](#xuiz-_cron_path_assignment).
+
+## (HRQK) systemd_env test fixture
+
+In `tests/test_job_scheduler_systemd.py` (upstream). The fork's only change: it removes `WEBZFS_SCHEDULER` from the
+environment, so the systemd tests take the systemd backend even when they run where it is set to `cron` (for
+example inside the image).
 
 ## (CUGP) Dockerfile cron packages
 

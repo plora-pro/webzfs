@@ -16,10 +16,15 @@ only where the port is not reachable from outside the trusted network.
 Where it is wired in:
 
 - `config/settings/base.py`: the two settings.
-- `config/app.py`: `create_app` adds `LoginDisabledMiddleware` only when `LOGIN_DISABLED` is on, and logs a warning
-  at startup. With it off, nothing changes.
+- `config/app.py`: `create_app` ([QZDE](#qzde-create_app)).
 - The web shell still checks `SHELL_ALLOWED_USERS`, and the login policy (`RESTRICT_LOGIN`) still applies to the
   user, so `LOGIN_DISABLED_USER` must be allowed by both for those pages to work.
+
+## (QZDE) create_app
+
+Upstream's app factory in `config/app.py`; the fork adds one block. Only when `LOGIN_DISABLED` is on, it adds
+`LoginDisabledMiddleware` (imported there, so nothing loads it otherwise) and logs a warning at startup naming
+`LOGIN_DISABLED_USER`. With it off, nothing changes.
 
 ## (UUQY) LoginDisabledMiddleware
 

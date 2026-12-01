@@ -32,6 +32,7 @@ def reconcile_scheduled_tasks() -> None:
         logger.warning(f"Could not reconcile scheduled tasks: {sync_error}")
 
 
+# (QZDE): Fork change: adds LoginDisabledMiddleware when LOGIN_DISABLED is on.
 def create_app() -> FastAPI:
     app = FastAPI(debug=settings.DEBUG)
     app.add_middleware(SecurityHeadersMiddleware)

@@ -252,6 +252,7 @@ class TaskScheduler:
     def _clear_error(self, base_name: str) -> None:
         self._error_path(base_name).unlink(missing_ok=True)
 
+    # (QFKI): Fork change: no systemd registration errors when the cron backend is used.
     def get_registration_error(self, task_type: str, task_id: Any) -> str:
         """Return a cross-worker registration failure without calling systemctl."""
         if not _uses_systemd():
@@ -264,6 +265,7 @@ class TaskScheduler:
 
     # Public API
 
+    # (LCSU): Fork change: picks the backend with _uses_systemd and holds the unit lock for crontab writes.
     def register_task(
         self,
         task_type: str,
@@ -301,6 +303,7 @@ class TaskScheduler:
             with self._unit_lock():
                 self._sync_crontab_block()
 
+    # (YEXJ): Fork change: picks the backend with _uses_systemd and holds the unit lock for crontab writes.
     def unregister_task(self, task_type: str, task_id: Any) -> None:
         """Remove the OS schedule entry for a task."""
         if _uses_systemd():
@@ -310,6 +313,7 @@ class TaskScheduler:
             with self._unit_lock():
                 self._sync_crontab_block()
 
+    # (ZTCL): Fork change: picks the backend with _uses_systemd and holds the unit lock for crontab writes.
     def sync_all(self) -> None:
         """Reconcile OS scheduler state with all four schedule stores.
 
@@ -370,6 +374,7 @@ class TaskScheduler:
         except OSError as error:
             raise TaskSchedulerError(f"Cannot reconcile generated units: {error}") from error
 
+    # (EPWY): Fork change: reports cron status when _uses_systemd is false.
     def get_scheduler_status(self, task_type: str, task_id: Any) -> Dict[str, Any]:
         """Return best-effort OS scheduler state for a task (for the UI)."""
         if _uses_systemd():
@@ -562,6 +567,7 @@ class TaskScheduler:
 
     # BSD: root crontab block
 
+    # (UHBD): Fork change: each cron line sets the app's PATH.
     def _sync_crontab_block(
         self, tasks: Optional[List[Dict[str, Any]]] = None
     ) -> None:
