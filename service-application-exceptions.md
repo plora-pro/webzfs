@@ -1,4 +1,4 @@
-# webzfs agent rule exceptions
+# webzfs: exceptions to the project guidelines
 
 Where webzfs differs from the gps-tracker project guidelines in `../../project-guidelines/` (see `project-guidelines-root.md` section 4). Each
 entry overrides the named rule, for webzfs only.
