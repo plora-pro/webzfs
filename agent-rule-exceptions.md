@@ -1,6 +1,6 @@
 # webzfs agent rule exceptions
 
-Where webzfs differs from the gps-tracker project guidelines in `../../project-guidelines/` (see `project-guidelines-root.md` section 5). Each
+Where webzfs differs from the gps-tracker project guidelines in `../../project-guidelines/` (see `project-guidelines-root.md` section 4). Each
 entry overrides the named rule, for webzfs only.
 
 ## build-deploy.md: local-run.sh
