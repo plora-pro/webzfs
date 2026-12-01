@@ -6,4 +6,4 @@ This project follows the gps-tracker project guidelines in the `project-guidelin
 
 Where webzfs differs from them (these override the project guidelines):
 
-@service-application-exceptions.md
+@documents/service-application-exceptions.md
