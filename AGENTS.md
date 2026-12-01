@@ -5,5 +5,5 @@ at the gps-tracker root) and follow it. Its section "Rule files" lists the other
 path is relative to the file that imports it, so the files imported from the project-specific index files are
 relative to those files' folders): read each of those as well. All of them are part of these instructions.
 
-Then read `service-application-exceptions.md` in this folder: it lists where webzfs differs from those rules, and its
+Then read `documents/service-application-exceptions.md`: it lists where webzfs differs from those rules, and its
 entries override them.
