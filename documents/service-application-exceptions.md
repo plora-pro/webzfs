@@ -16,7 +16,7 @@ entry overrides the named rule, for webzfs only.
   ([webzfs-build.md](code-docs/webzfs-build.md), [webzfs-deploy.md](code-docs/webzfs-deploy.md)).
 - **Why:** upstream webzfs is meant to run without Docker. The fork added Docker, which partly breaks that way of
   running, so webzfs is built and run directly with Docker.
-- **Decided:** 2026-12-01.
+- **Date:** 2026-12-01.
 
 ## build-deploy.md: local-run.sh
 
@@ -26,7 +26,7 @@ entry overrides the named rule, for webzfs only.
   (`docker-compose.yml`, see [DOCKER.md](../DOCKER.md)), deployed as the Dokploy service.
 - **Why:** upstream webzfs is meant to run without Docker. The fork added Docker, which partly breaks that way of
   running, so webzfs is built and run directly with Docker.
-- **Decided:** 2026-12-01.
+- **Date:** 2026-12-01.
 
 ## agents-guidelines.md: 7. Version Control
 
@@ -37,4 +37,4 @@ entry overrides the named rule, for webzfs only.
   rewritten. Every newer commit follows the rule.
 - **Why:** they are on the protected `main` with release tags after them; rewriting them would need a ruleset
   bypass and would move every tag.
-- **Decided:** 2026-12-01.
+- **Date:** 2026-12-01.
