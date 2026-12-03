@@ -17,12 +17,14 @@ Either way it removes everything the build produced at the end.
   `self-hosted`, `dokploy`). Docker commands go to that runner's own Docker-in-Docker sidecar, not to the host's
   Docker engine. A pull request from a **fork**
   never runs there: its job runs on `ubuntu-latest` and fails at once ([Refuse fork pull request](#ahrb-refuse-fork-pull-request-step)).
-- **Publishing** (registry login, registry check, push, release tag) happens only when the event is not a pull
+- **Publishing** (registry check, push, release tag) happens only when the event is not a pull
   request **and** the ref is `main`; the Version step outputs that as `publish`. A `workflow_dispatch` on another
   branch only builds.
 - **Registry login** comes from the runner, not from GitHub secrets: it gives every job `DOCKER_REGISTRY`,
   `DOCKER_REGISTRY_USER` and `DOCKER_REGISTRY_PASSWORD`, set in its Dokploy Environment tab, so any repository on
-  this runner can push. The registry is Nexus's `docker-hosted` repository (`192.168.0.101:11783`). The runner
+  this runner can push. The workflow has no login step: `publish.sh` logs in itself in the
+  [Push image step](#jdlq-push-image-step), and the registry check reads anonymously (the registry allows anonymous
+  reads on the LAN). The registry is Nexus's `docker-hosted` repository (`192.168.0.101:11783`). The runner
   also gives `PACKAGE_MIRROR`, the [package mirror](#pkmr-package-mirror) the image build downloads through.
 - **Permissions:** `contents: write`, for the release tag. Pull request builds don't use the token: checkout keeps
   no credentials, and the tag step is skipped.
@@ -32,13 +34,15 @@ Either way it removes everything the build produced at the end.
   version is never tagged, and the next pull request's higher `N` still passes the checks.
 - **Image tags:** the build pushes only `<registry>/webzfs:<version>`, which never changes. `latest` is moved only by
   the deploy workflow, so it is always the deployed version (decided 2026-12-01). Nexus keeps every tag (Community Edition has no "keep the last N" cleanup); its Docker GC task removes
-  only untagged images. Pull request builds tag the image `webzfs:<version>` locally only.
-- **Single image manifest:** `docker build --provenance=false`, so each release is one plain image manifest, not an
+  only untagged images. Every build tags the image `webzfs:<version>` locally (`build.sh`); only a publishing run
+  adds the registry tag `<registry>/webzfs:<version>` (`publish.sh`).
+- **Single image manifest:** `build.sh` builds with `--provenance=false`, so each release is one plain image manifest, not an
   image index holding the image plus a build-provenance record. Registry tools that don't follow indexes (for
   example registry web consoles) then see its real size. The image's OCI labels still record its version, commit
   and source.
-- The image is built with `docker build` directly: webzfs has no `build-scripts/build.sh` (an exception, see
-  [service-application-exceptions.md](../service-application-specific-rules/service-application-exceptions.md#build-deploymd-buildsh)).
+- The image is built with `build-scripts/build.sh image` and pushed with `build-scripts/publish.sh`
+  ([build-scripts.md](build-scripts.md)); webzfs is container-only, so it has no package build (an exception, see
+  [service-application-exceptions.md](../service-application-specific-rules/service-application-exceptions.md#buildmd-package-mode)).
 
 ### (TXZY) skip_if_present input
 
@@ -70,7 +74,7 @@ It is set in a step because the `runner` context is not available in job-level `
 
 ### (THTD) Version step
 
-The release backstop of `build-deploy.md`, run for pull requests too: it stops the job before anything is built
+The release backstop of `release-deploy.md` ([Release](../../../../project-guidelines/project-generic-rules/release-deploy.md#release-after-the-merge)), run for pull requests too: it stops the job before anything is built
 unless
 
 1. `VERSION` exists and matches `yyyy.mm.dd.N`;
@@ -85,12 +89,13 @@ Exception for `workflow_dispatch`: an existing `v<version>` tag is allowed. The 
 Pushes and pull requests still fail with "tag v<version> already exists: bump VERSION".
 
 Outputs for the later steps: `version`; `released`; `publish` (`true` only for a push or dispatch on `main`); `image`, which
-is `$DOCKER_REGISTRY/webzfs` when publishing and plain `webzfs` otherwise. `DOCKER_REGISTRY` is required only
+is `$DOCKER_REGISTRY/webzfs` when publishing (the name the registry check and the push summary use) and plain
+`webzfs` otherwise. The build itself always tags the local `webzfs:<version>`. `DOCKER_REGISTRY` is required only
 when publishing.
 
 ### (YBCW) Registry check step
 
-Publishing runs only. After the registry login, asks the registry for `<image>:<version>` with
+Publishing runs only. Anonymously (there is no login step; Nexus allows anonymous reads on the LAN), asks the registry for `<image>:<version>` with
 `docker manifest inspect --insecure` (the registry is plain HTTP):
 
 - **found**, `skip_if_present` on (always for pushes) → `build=false`: the Build image and Push image steps are
@@ -99,16 +104,28 @@ Publishing runs only. After the registry login, asks the registry for `<image>:<
 - **found**, `skip_if_present` off → `build=true`: built and pushed over the existing image, with the overwrite
   warning described in [skip_if_present](#txzy-skip_if_present-input).
 - **"no such manifest"** → `build=true`: build and push as usual.
-- **any other error** (registry down, wrong login) → the job fails, rather than guess.
+- **any other error** (registry down, network) → the job fails, rather than guess.
 
 
 
 ### (XGYL) Build image step
 
 Runs for every non-publishing build (pull requests, manual runs on other branches), and on `main` when the registry
-check says `build=true`: no image yet, or `skip_if_present` off. Builds with
-`--pull --provenance=false --build-arg PACKAGE_MIRROR` (the runner's value, see [Package mirror](#pkmr-package-mirror)), the OCI labels `version`, `revision` (`GITHUB_SHA`) and `source`, and the tags
-`<image>:<version>`.
+check says `build=true`: no image yet, or `skip_if_present` off. Runs `build-scripts/build.sh image`
+([ZSBZ](build-scripts.md#zsbz-build-scriptsbuildsh)), which builds with
+`--pull --provenance=false --build-arg PACKAGE_MIRROR` (the runner's value, see [Package mirror](#pkmr-package-mirror)),
+the OCI labels `version`, `revision` (the checked-out commit, `GITHUB_SHA`) and `source` (from `GITHUB_SERVER_URL`
+and `GITHUB_REPOSITORY`), and tags `webzfs:<version>`; then lists the `webzfs` images. The clean up removes every
+`webzfs` image after each run, so the local image check in `build.sh` finds none and always builds.
+
+### (JDLQ) Push image step
+
+Runs when the registry check says `build=true`. Runs `build-scripts/publish.sh`
+([PLGJ](build-scripts.md#plgj-build-scriptspublishsh)), with `--force-push` only on a `workflow_dispatch` with
+`skip_if_present` off. `publish.sh` logs in with the runner's `DOCKER_REGISTRY_USER` and `DOCKER_REGISTRY_PASSWORD`
+(into the job's `DOCKER_CONFIG` folder), checks the registry again, tags the local `webzfs:<version>` as
+`<registry>/webzfs:<version>` and pushes that tag only. A missing password fails here, with
+`publish.sh: DOCKER_REGISTRY_PASSWORD is not set`. The step adds a "Pushed" line to the run summary.
 
 ### (DEWF) Tag release step
 

@@ -47,8 +47,13 @@ step outputs.)
 
 Runs only when the registry doesn't have the version. Builds it from the git tag `v<version>` if it exists, else
 from the checked-out commit if its `VERSION` is that version; otherwise fails, because there is no source for it.
-Builds like the release (`--pull --provenance=false --build-arg PACKAGE_MIRROR`, OCI labels) and pushes `<image>:<version>`. It never creates a
-git tag: tags are made only by `webzfs-build`.
+It runs `build-scripts/build.sh image` ([ZSBZ](build-scripts.md#zsbz-build-scriptsbuildsh), built like the
+release: `--pull --provenance=false --build-arg PACKAGE_MIRROR`, OCI labels, local tag `webzfs:<version>`) and then
+`build-scripts/publish.sh` ([PLGJ](build-scripts.md#plgj-build-scriptspublishsh)), which tags and pushes
+`<image>:<version>`. Release tags made before the build scripts existed have no
+`build.sh` or `publish.sh`: the step copies main's `build-scripts/` to the runner's temp folder before checking out
+the tag and, when the tag lacks `publish.sh`, puts main's copies into the checked-out tree, so the old source is
+built with today's scripts. It never creates a git tag: tags are made only by `webzfs-build`.
 
 ### (EXDP) Point latest step
 

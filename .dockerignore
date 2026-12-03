@@ -17,3 +17,4 @@ ports
 add_feature_demo
 Dockerfile
 docker-compose.yml
+build-scripts

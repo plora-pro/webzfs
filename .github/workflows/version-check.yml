@@ -1,4 +1,4 @@
-# (KTHZ): PR check: VERSION must be valid and newer than main's (project-guidelines build-deploy.md).
+# (KTHZ): PR check: VERSION must be valid and newer than main's (project-guidelines release-deploy.md).
 name: version-check
 
 on:

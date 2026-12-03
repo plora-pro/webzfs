@@ -104,7 +104,7 @@ Node.js and npm are not required to install or update WebZFS. The built styleshe
 
 ### Installation
 
-**Docker:** see [DOCKER.md](DOCKER.md).
+**Docker:** see [DOCKER.md](DOCKER.md). This fork builds and runs WebZFS only as a container, with `build-scripts/build.sh image` and `build-scripts/local-run.sh container` ([details](documents/code-docs/build-scripts.md)).
 
 **Linux:**
 ```bash
