@@ -21,7 +21,7 @@ entry overrides the named rule, for webzfs only.
 ## Deploy and build workflows: older template
 
 - **Overrides:** [github-deployment.md, The deploy workflow](../../../../project-guidelines/project-generic-rules/github-deployment.md#the-deploy-workflow),
-  [deploy-target.md, The deploy workflow](../../../../project-guidelines/project-specific-rules/deploy-target.md#the-deploy-workflow)
+  [deploy-target.md, The deploy workflow](../../../../project-knowledge-base/project-specific-rules/deploy-target.md#the-deploy-workflow)
   and [release-deploy.md, Deploying an image](../../../../project-guidelines/project-generic-rules/release-deploy.md#deploying-an-image)
   (steps 4 and 5), and the Version step of
   [github-deployment.md, The build workflow](../../../../project-guidelines/project-generic-rules/github-deployment.md#the-build-workflow).
