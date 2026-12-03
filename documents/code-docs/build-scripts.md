@@ -1,7 +1,7 @@
 # Build scripts
 
 The scripts in `build-scripts/` implement the project's build interface,
-[build.md](../../../../project-guidelines/project-generic-rules/build.md), for webzfs. webzfs is **container-only**:
+[build.md](../../../../project-guidelines/build.md), for webzfs. webzfs is **container-only**:
 it has no package mode, so `build.sh package` and `local-run.sh package` print that and exit 1 (an exception:
 [service-application-exceptions.md](../service-application-specific-rules/service-application-exceptions.md#buildmd-package-mode)).
 `bump-version.sh` is in [versioning.md](versioning.md#xyld-build-scriptsbump-versionsh). The workflows call

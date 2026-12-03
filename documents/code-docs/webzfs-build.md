@@ -74,7 +74,7 @@ It is set in a step because the `runner` context is not available in job-level `
 
 ### (THTD) Version step
 
-The release backstop of `release-deploy.md` ([Release](../../../../project-guidelines/project-generic-rules/release-deploy.md#release-after-the-merge)), run for pull requests too: it stops the job before anything is built
+The release backstop of `release-deploy.md` ([Release](../../../../project-guidelines/release-deploy.md#release-after-the-merge)), run for pull requests too: it stops the job before anything is built
 unless
 
 1. `VERSION` exists and matches `yyyy.mm.dd.N`;

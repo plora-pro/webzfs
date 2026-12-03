@@ -2,7 +2,7 @@
 
 Merges a pull request by itself once it is ready, so nobody has to press the merge button. Only pull requests with
 the label **`automerge`** are merged; every other pull request is merged by hand as before. From the optional
-auto-merge workflow in `project-guidelines/project-generic-rules/github-deployment.md`.
+auto-merge workflow in `project-guidelines/github-deployment.md`.
 
 The merge is a normal push to `main`, so it starts `webzfs-build` (release). It does not deploy: `webzfs-deploy`
 runs only by hand. After the merge it deletes the pull request's branch.
@@ -43,7 +43,7 @@ failure) unless the pull request:
 3. has the `automerge` label;
 4. still has `HEAD_SHA` as its newest commit (a newer commit gets its own checks, which trigger again);
 5. is up to date with `main` (`compare/main...<sha>` reports `behind_by` 0), as the merge rules in
-   `project-guidelines/project-generic-rules/release-deploy.md` require.
+   `project-guidelines/release-deploy.md` require.
 
 Outputs `ready`, `number` and `branch` (the pull request's head branch).
 
