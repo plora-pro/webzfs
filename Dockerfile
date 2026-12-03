@@ -108,8 +108,8 @@ ENV HOME=/opt/webzfs \
 VOLUME ["/opt/webzfs/.config/webzfs"]
 EXPOSE 26619
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python3 -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/' % os.environ.get('PORT','26619'), timeout=4)" || exit 1
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
+  CMD python3 -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/' % os.environ.get('PORT','26619'), timeout=9)" || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/webzfs-entrypoint"]
 CMD ["gunicorn", "-c", "config/gunicorn.conf.py"]

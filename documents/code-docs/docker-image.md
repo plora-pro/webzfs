@@ -1,7 +1,9 @@
 # Docker image
 
 The fork's container files: the `Dockerfile`, its entrypoint and the local compose file. How to use them is in
-[DOCKER.md](../../DOCKER.md); how CI builds the image is in [webzfs-build.md](webzfs-build.md).
+[DOCKER.md](../../DOCKER.md). The image is built with `build-scripts/build.sh image` and run locally with
+`build-scripts/local-run.sh container` ([build-scripts.md](build-scripts.md)); how CI builds it is in
+[webzfs-build.md](webzfs-build.md).
 
 ## (FXNT) Dockerfile
 
@@ -20,6 +22,15 @@ Stages:
 3. **runtime** (`BASE_IMAGE`): installs the runtime packages. `zfsutils-linux` is in Debian's `contrib` component,
    so the step adds `contrib` to `debian.sources` first. It then copies the venv, the app and the built assets,
    installs the entrypoint ([MGSW](#mgsw-dockerentrypointsh)) and drops the host install and update scripts.
+
+- **Build context:** `.dockerignore` leaves out `build-scripts/`. `COPY . /opt/webzfs` would otherwise copy the real
+  env files (registry and admin passwords) and the local run's logs from `build-scripts/env/` and
+  `build-scripts/runtime/` into the image; the image, its entrypoint and the app never use the scripts.
+- **Health check:** `HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3`, build.md's fixed
+  timings: a `python3` one-liner requests `http://127.0.0.1:$PORT/` (default 26619) with a 9-second timeout, just
+  under the check's own 10 s, and fails on an error or no answer (the login redirect counts as an answer). The
+  deploy's [Check WebZFS is running step](webzfs-deploy.md#rslw-check-webzfs-is-running-step) and
+  `local-run.sh`'s start check rely on it.
 
 The download caches are in [TNQG](webzfs-build.md#tnqg-dockerfile-cache-mounts), the package mirror in
 [PKMR](webzfs-build.md#pkmr-package-mirror), and the cron packages in
@@ -50,7 +61,9 @@ Runs on every container start (under `tini`), then `exec`s the command, gunicorn
 
 ## (WOGN) docker-compose.yml
 
-Runs WebZFS from this checkout:
+Runs WebZFS from this checkout. `build-scripts/local-run.sh container` runs the same container settings without
+compose ([LQEM](build-scripts.md#lqem-build-scriptslocal-runsh)); the two can't run at the same time, since both name
+the container `webzfs`, and local-run.sh refuses to touch a container it did not start. With compose:
 
 1. set `WEBZFS_ADMIN_PASSWORD` (for example in a `.env` file next to the compose file);
 2. `docker compose up -d --build`;

@@ -323,3 +323,7 @@ related-repos/
 
 # Nix build results fodler
 result
+# (MWHR): Build scripts: real env files and generated runtime state stay local; only the *.env.example templates are committed.
+!build-scripts/env/
+build-scripts/env/*.env
+build-scripts/runtime/

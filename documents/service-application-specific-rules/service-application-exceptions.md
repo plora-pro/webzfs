@@ -3,30 +3,37 @@
 Where webzfs differs from the gps-tracker project guidelines in `../../../../project-guidelines/` (see `project-guidelines-root.md` section 4). Each
 entry overrides the named rule, for webzfs only.
 
-## build-deploy.md: build.sh
+## build.md: package mode
 
-- **Overrides:** [build-deploy.md, build.sh](../../../../project-guidelines/project-generic-rules/build-deploy.md#buildsh), and the templates in
-  [github-deployment.md, The build workflow](../../../../project-guidelines/project-generic-rules/github-deployment.md#the-build-workflow) and
-  [The deploy workflow](../../../../project-guidelines/project-generic-rules/github-deployment.md#the-deploy-workflow), which call `build-scripts/build.sh`.
-- **Instead:** there is no `build-scripts/build.sh`. The build and deploy workflows run `docker build` themselves
-  on the repository's `Dockerfile` (image name from the job's `IMAGE_NAME` env, `webzfs`), with the same
-  options `build.sh` would use: `--pull --provenance=false --build-arg PACKAGE_MIRROR`, the OCI labels
-  `version`, `revision` and `source`, and the tag `<image>:<version>`. Everything else (version backstop,
-  registry check, push, release tag, deploy, clean up) follows the templates
-  ([webzfs-build.md](../code-docs/webzfs-build.md), [webzfs-deploy.md](../code-docs/webzfs-deploy.md)).
-- **Why:** upstream webzfs is meant to run without Docker. The fork added Docker, which partly breaks that way of
-  running, so webzfs is built and run directly with Docker.
-- **Date:** 2026-12-01.
+- **Overrides:** [build.md, build.sh](../../../../project-guidelines/project-generic-rules/build.md#buildsh) (the
+  `package` operation, and `image` building the package first) and
+  [build.md, local-run.sh](../../../../project-guidelines/project-generic-rules/build.md#local-runsh) (package mode).
+- **Instead:** webzfs is built and run only as a container. `build-scripts/build.sh package` and
+  `build-scripts/local-run.sh package` print that webzfs is container-only and exit 1. `build.sh image` builds the
+  image straight from the `Dockerfile`, whose stages build the assets and the Python virtualenv; there is no
+  package step before it. Everything else follows build.md: `build.sh image`, `publish.sh` and
+  `local-run.sh container`, used by the workflows and locally
+  ([build-scripts.md](../code-docs/build-scripts.md)).
+- **Why:** upstream webzfs is meant to run without Docker. The fork's Docker setup partly breaks that way of
+  running, so webzfs is built and run only as a container.
+- **Date:** 2026-12-04.
 
-## build-deploy.md: local-run.sh
+## Deploy and build workflows: older template
 
-- **Overrides:** [build-deploy.md, local-run.sh](../../../../project-guidelines/project-generic-rules/build-deploy.md#local-runsh).
-- **Instead:** there is no `build-scripts/local-run.sh`, no `local-container.env.example` and no `local-run.*`
-  lines in `.gitignore`. webzfs runs only as its Docker container: locally with `docker compose`
-  (`docker-compose.yml`, see [DOCKER.md](../../DOCKER.md)), deployed as the Dokploy service.
-- **Why:** upstream webzfs is meant to run without Docker. The fork added Docker, which partly breaks that way of
-  running, so webzfs is built and run directly with Docker.
-- **Date:** 2026-12-01.
+- **Overrides:** [github-deployment.md, The deploy workflow](../../../../project-guidelines/project-generic-rules/github-deployment.md#the-deploy-workflow),
+  [deploy-target.md, The deploy workflow](../../../../project-guidelines/project-specific-rules/deploy-target.md#the-deploy-workflow)
+  and [release-deploy.md, Deploying an image](../../../../project-guidelines/project-generic-rules/release-deploy.md#deploying-an-image)
+  (steps 4 and 5), and the Version step of
+  [github-deployment.md, The build workflow](../../../../project-guidelines/project-generic-rules/github-deployment.md#the-build-workflow).
+- **Instead:** `webzfs-deploy.yml` keeps the template from before 2026-12-04: a 60-minute timeout instead of 90;
+  no "Stop the running service" step before the redeploy (Dokploy's own redeploy replaces the container); and an
+  app check that waits up to 3 minutes for the container to be healthy and the LAN URL `/` to answer 200 or a
+  redirect, instead of at least 5 minutes on a health URL answering 200 only. Both workflows read `VERSION` with
+  `tr -d '[:space:]'` instead of the template's strict one-line check (`build.sh` still checks it strictly).
+- **Why:** decided by the user when webzfs moved to the build scripts; accepted that a start slower than about 3
+  minutes (the image's health check allows 120 s before failures count) may fail a deploy that would have
+  succeeded.
+- **Date:** 2026-12-04.
 
 ## agents-guidelines.md: 7. Version Control
 

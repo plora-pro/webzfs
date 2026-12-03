@@ -11,6 +11,22 @@ mounted so it can reach `/dev/zfs` and the disks.
 
 ## Quick start
 
+With the build scripts (how this fork builds and runs it; webzfs is container-only, see
+[documents/code-docs/build-scripts.md](documents/code-docs/build-scripts.md)):
+
+```bash
+cp build-scripts/env/app.env.example build-scripts/env/app-local.env
+# set WEBZFS_ADMIN_PASSWORD in build-scripts/env/app-local.env (git-ignored)
+build-scripts/local-run.sh container                   # builds webzfs:<VERSION>, starts it, checks it answers
+build-scripts/local-run.sh container --force-restart   # after a change: rebuild and restart
+# open http://localhost:26619 and log in as "admin"
+```
+
+`build-scripts/build.sh image` only builds the image `webzfs:<VERSION>`. To stop the container:
+`docker stop -t 75 webzfs && docker rm webzfs`.
+
+With Docker Compose:
+
 ```bash
 echo 'WEBZFS_ADMIN_PASSWORD=change-me' > .env.compose
 docker compose --env-file .env.compose up -d --build
