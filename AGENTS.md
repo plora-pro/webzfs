@@ -1,14 +1,16 @@
 # webzfs instructions
 
-Before doing any work in this project, read `../../project-guidelines/project-guidelines-root.md` (the `project-guidelines` folder
-at the gps-tracker root) and follow it. Its section "Rule files" lists the other guideline files (lines starting with `@` name a file to read; each
-path is relative to the file that imports it, so the files imported from the project-specific index files are
-relative to those files' folders): read each of those as well. All of them are part of these instructions.
+webzfs is a fork of the open-source WebZFS project (remote `upstream`) and follows the project guidelines in the
+`project-guidelines` folder at the project root. Read each file named on an `@` line below, and every file those
+import (`@` lines, paths relative to the importing file's folder); all of them are part of these instructions.
+The guidelines' root file then names the task rule files to read for each task.
 
-Then read, in this order, and each file they import (`@` lines, relative to the importing file's folder):
+@../../project-guidelines/project-guidelines-root.md
 
-1. `documents/service-application-specific-rules/service-application-specific-rules-root.md`: webzfs's own rules.
-   It imports `service-application-exceptions.md`, which lists where webzfs differs from the project guidelines;
-   its entries override them.
-2. `documents/service-application-specific-details/service-application-specific-details-root.md`: notes on
-   webzfs itself.
+webzfs's own rules, including its exceptions to the project guidelines (these override them):
+
+@documents/service-application-specific-rules/service-application-specific-rules-root.md
+
+Notes on webzfs itself:
+
+@documents/service-application-specific-details/service-application-specific-details-root.md
